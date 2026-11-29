@@ -304,12 +304,18 @@ export function createTasksArena(deps) {
           type: "info",
         });
 
-        let role = tokenStore.gameData?.roleInfo?.role;
-        if (!role) {
-          try {
-            const roleInfo = await tokenStore.sendGetRoleInfo(tokenId);
-            role = roleInfo?.role;
-          } catch {}
+        // 必须重新取本账号的角色信息：tokenStore.gameData 是全局单例，
+        // 批量跑多个号时会残留上一个号的背包，导致鱼竿数量/免费次数读错
+        let role = null;
+        try {
+          const roleInfo = await tokenStore.sendGetRoleInfo(tokenId);
+          role = roleInfo?.role;
+        } catch (e) {
+          addLog({
+            time: new Date().toLocaleTimeString(),
+            message: `${token.name} 获取角色信息失败: ${e.message || e}`,
+            type: "warning",
+          });
         }
         let freeUsed = 0;
         const lastFreeTime = Number(
