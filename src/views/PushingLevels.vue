@@ -252,7 +252,7 @@
       <div ref="logsContainer" class="log-container">
         <div
           v-for="(log, logIndex) in visibleLogs"
-          :key="logIndex"
+          :key="log.id ?? logIndex"
           class="log-item"
           :class="log.type"
         >
@@ -301,6 +301,7 @@ const autoScroll = ref(true);
 const onlyErrors = ref(false);
 const logsContainer = ref(null);
 const logs = ref([]);
+let logSeq = 0;
 const runningStates = reactive({});
 const torchRunning = ref(false);
 const torchItemId = ref(1008);
@@ -431,7 +432,8 @@ const visibleLogs = computed(() => {
   if (onlyErrors.value) {
     list = list.filter((log) => log.type === "error");
   }
-  return list;
+  // 最新的日志排在第一行（数组本身仍按时间顺序追加）
+  return list.slice().reverse();
 });
 
 const logFilterOptions = computed(() => {
@@ -464,7 +466,8 @@ watch(
     if (!autoScroll.value) return;
     nextTick(() => {
       const el = logsContainer.value;
-      if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      // 日志倒序显示（最新在第一行），所以自动滚动要回到顶部
+      if (el) el.scrollTo({ top: 0, behavior: "smooth" });
     });
   },
 );
@@ -607,6 +610,7 @@ function initState(tokenId, tokenName) {
 
 function addLog(tokenId, tokenName, msg, type = "info") {
   logs.value.push({
+    id: ++logSeq,
     time: new Date().toLocaleTimeString(),
     tokenId,
     tokenName,
