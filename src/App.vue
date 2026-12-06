@@ -30,6 +30,10 @@ import {
 } from "vue";
 import { useRoute } from "vue-router";
 import { useTheme } from "@/composables/useTheme";
+import { useTokenStore } from "@/stores/tokenStore";
+import { syncBinRecords } from "@/utils/binRecordSync";
+
+const tokenStore = useTokenStore();
 
 const route = useRoute();
 const GameWorkspace = defineAsyncComponent(
@@ -72,6 +76,19 @@ onMounted(() => {
 
   // 初始化时更新状态
   updateReactiveState();
+
+  // BIN 凭据库对账（给记录补 name、清理没有对应 Token 的无名残留），
+  // 延迟一点等 Token 列表和 IndexedDB 都起来
+  setTimeout(async () => {
+    try {
+      const result = await syncBinRecords(tokenStore.gameTokens || []);
+      if (result.renamed || result.removed) {
+        console.info("[BIN 库对账]", result);
+      }
+    } catch (error) {
+      console.warn("[BIN 库对账] 跳过：", error?.message || error);
+    }
+  }, 1500);
 });
 
 onUnmounted(() => {

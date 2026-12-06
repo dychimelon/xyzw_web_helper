@@ -416,14 +416,22 @@ const handleUserAction = async (key) => {
 
 .nav-menu {
   display: flex;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-md);
   flex: 1 1 auto;
   min-width: 0;
+  /* 菜条在剩余空间里居中；窗口太窄时才靠左并允许横向滚动 */
+  justify-content: center;
   overflow-x: auto;
   scrollbar-width: none;
 
   &::-webkit-scrollbar {
     display: none;
+  }
+}
+
+@media (max-width: 1500px) {
+  .nav-menu {
+    justify-content: flex-start;
   }
 }
 
