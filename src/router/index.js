@@ -6,7 +6,8 @@ import { isNowInLegionWarTime } from "@/utils/clubBattleUtils";
 // 在线游戏页面由下面的手写路由提供，这里过滤掉文件路由自动生成的那条，
 // 否则同一个 /admin/Link-Games 会注册两次
 const generatedRoutes = (autoRoutes.routes ?? []).filter(
-  (route) => route.path.toLowerCase() !== "/link-games",
+  (route) =>
+    !["/link-games", "/link-games-qqwj"].includes(route.path.toLowerCase()),
 );
 
 const my_routes = [
@@ -152,6 +153,16 @@ const my_routes = [
           title: "在线游戏",
           requiresToken: false,
           linkGames: true,
+        },
+      },
+      {
+        // 群友版：自带上号器 + 雪花脚本管理器的整套游戏页，独立于上面的多窗口
+        path: "Link-Games-QQwj",
+        name: "LinkGamesQQwj",
+        component: () => import("@/views/Link-Games-QQwj.vue"),
+        meta: {
+          title: "在线游戏（群友版）",
+          requiresToken: false,
         },
       },
       // 增加自动路由引用

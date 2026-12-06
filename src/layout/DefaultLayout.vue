@@ -71,6 +71,16 @@
             <span>在线游戏</span>
           </router-link>
           <router-link
+            to="/admin/Link-Games-QQwj"
+            class="nav-item"
+            active-class="active"
+          >
+            <n-icon>
+              <GameController />
+            </n-icon>
+            <span>在线游戏（群友版）</span>
+          </router-link>
+          <router-link
             to="/admin/message-test"
             class="nav-item"
             active-class="active"
@@ -201,6 +211,16 @@
             <GameController />
           </n-icon>
           <span>在线游戏</span>
+        </router-link>
+        <router-link
+          to="/admin/Link-Games-QQwj"
+          class="drawer-item"
+          @click="isMobileMenuOpen = false"
+        >
+          <n-icon>
+            <GameController />
+          </n-icon>
+          <span>在线游戏（群友版）</span>
         </router-link>
         <router-link
           to="/admin/message-test"
@@ -357,7 +377,8 @@ const handleUserAction = async (key) => {
   display: flex;
   align-items: center;
   height: 64px;
-  max-width: 1400px;
+  /* 导航项变多（多了两个在线游戏），放宽上限，别让文字挤成两行 */
+  max-width: 1720px;
   margin: 0 auto;
 }
 
@@ -365,7 +386,8 @@ const handleUserAction = async (key) => {
   display: flex;
   align-items: center;
   gap: var(--spacing-xs);
-  margin-right: var(--spacing-xl);
+  margin-right: var(--spacing-md);
+  flex: 0 0 auto;
 }
 
 .brand-logo {
@@ -394,18 +416,27 @@ const handleUserAction = async (key) => {
 
 .nav-menu {
   display: flex;
-  gap: var(--spacing-md);
-  flex: 1;
+  gap: var(--spacing-sm);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .nav-item {
   display: flex;
   align-items: center;
   gap: var(--spacing-xs);
-  padding: var(--spacing-sm) var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-sm);
   border-radius: var(--border-radius-medium);
   color: var(--text-secondary);
   text-decoration: none;
+  white-space: nowrap;
+  flex: 0 0 auto;
   transition: all var(--transition-fast);
 
   &:hover {
