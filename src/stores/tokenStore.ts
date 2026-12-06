@@ -1669,6 +1669,8 @@ export const useTokenStore = defineStore("tokens", () => {
     // WebSocket方法
     createWebSocketConnection,
     closeWebSocketConnection,
+    // 在线游戏（§4.12）需要等连接真正关掉再接管，所以要把 async 版本也暴露出去
+    closeWebSocketConnectionAsync,
     getWebSocketStatus,
     getWebSocketClient,
     sendMessage,

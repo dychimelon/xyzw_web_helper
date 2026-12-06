@@ -3,7 +3,11 @@ import * as autoRoutes from "vue-router/auto-routes";
 import { useTokenStore } from "@/stores/tokenStore";
 import { isNowInLegionWarTime } from "@/utils/clubBattleUtils";
 
-const generatedRoutes = autoRoutes.routes ?? [];
+// 在线游戏页面由下面的手写路由提供，这里过滤掉文件路由自动生成的那条，
+// 否则同一个 /admin/Link-Games 会注册两次
+const generatedRoutes = (autoRoutes.routes ?? []).filter(
+  (route) => route.path.toLowerCase() !== "/link-games",
+);
 
 const my_routes = [
   {
@@ -138,6 +142,16 @@ const my_routes = [
         meta: {
           title: "主线推关",
           requiresToken: true,
+        },
+      },
+      {
+        path: "Link-Games",
+        name: "LinkGames",
+        component: () => import("@/views/Link-Games.vue"),
+        meta: {
+          title: "在线游戏",
+          requiresToken: false,
+          linkGames: true,
         },
       },
       // 增加自动路由引用
