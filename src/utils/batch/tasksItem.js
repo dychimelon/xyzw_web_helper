@@ -836,7 +836,41 @@ export function createTasksItem(deps) {
           await new Promise((r) => setTimeout(r, delayConfig.action));
         }
 
-        log(`本次免费扫荡结束：成功 ${successCount} 次，跳过 ${skippedCount} 个`, "success");
+        // 顺带领取每天 3 张免费扫荡令（genie_buysweep），口径与日常任务一致：
+        // statisticsTime["genie:sweep:buy"] 记录今天领过的时间戳，statistics 里是今天已领数量
+        const buyStatKey = "genie:sweep:buy";
+        const buyStamp = statisticsTime[buyStatKey];
+        const claimedTickets =
+          Number.isFinite(buyStamp) && buyStamp >= dailyTime
+            ? Math.max(Number(role.statistics?.[buyStatKey]) || 0, 0)
+            : 0;
+
+        let claimTickets = 0;
+        if (claimedTickets >= 3) {
+          log("今日免费扫荡令已领满 3/3，跳过领取");
+        } else {
+          for (let i = claimedTickets; i < 3; i++) {
+            if (shouldStop.value) break;
+            try {
+              await tokenStore.sendMessageWithPromise(
+                tokenId,
+                "genie_buysweep",
+                {},
+                5000,
+              );
+              claimTickets++;
+              log(`领取免费扫荡令 ${i + 1}/3`, "success");
+            } catch (err) {
+              log(`领取免费扫荡令 ${i + 1}/3 失败: ${err.message}`, "error");
+            }
+            await new Promise((r) => setTimeout(r, delayConfig.action));
+          }
+        }
+
+        log(
+          `本次免费扫荡结束：成功 ${successCount} 次，跳过 ${skippedCount} 个，领取扫荡令 ${claimTickets} 张`,
+          "success",
+        );
         await tokenStore.sendMessage(tokenId, "role_getroleinfo");
         tokenStatus.value[tokenId] = "completed";
       } catch (error) {
