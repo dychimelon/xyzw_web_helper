@@ -81,6 +81,16 @@
             <span>在线游戏（群友版）</span>
           </router-link>
           <router-link
+            to="/admin/Link-Games-Web"
+            class="nav-item"
+            active-class="active"
+          >
+            <n-icon>
+              <GameController />
+            </n-icon>
+            <span>在线游戏（网页版）</span>
+          </router-link>
+          <router-link
             to="/admin/message-test"
             class="nav-item"
             active-class="active"
@@ -221,6 +231,16 @@
             <GameController />
           </n-icon>
           <span>在线游戏（群友版）</span>
+        </router-link>
+        <router-link
+          to="/admin/Link-Games-Web"
+          class="drawer-item"
+          @click="isMobileMenuOpen = false"
+        >
+          <n-icon>
+            <GameController />
+          </n-icon>
+          <span>在线游戏（网页版）</span>
         </router-link>
         <router-link
           to="/admin/message-test"

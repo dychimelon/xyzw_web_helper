@@ -7,7 +7,7 @@ import { isNowInLegionWarTime } from "@/utils/clubBattleUtils";
 // 否则同一个 /admin/Link-Games 会注册两次
 const generatedRoutes = (autoRoutes.routes ?? []).filter(
   (route) =>
-    !["/link-games", "/link-games-qqwj"].includes(route.path.toLowerCase()),
+    !["/link-games", "/link-games-qqwj", "/link-games-web"].includes(route.path.toLowerCase()),
 );
 
 const my_routes = [
@@ -162,6 +162,16 @@ const my_routes = [
         component: () => import("@/views/Link-Games-QQwj.vue"),
         meta: {
           title: "在线游戏（群友版）",
+          requiresToken: false,
+        },
+      },
+      {
+        // 网页版：PR 455 的新框架客户端，自带 BIN 账号面板，独立于群友版
+        path: "Link-Games-Web",
+        name: "LinkGamesWeb",
+        component: () => import("@/views/Link-Games-Web.vue"),
+        meta: {
+          title: "在线游戏（网页版）",
           requiresToken: false,
         },
       },
