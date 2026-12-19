@@ -19,6 +19,45 @@ const taskLabels = {
   14: "收获盐罐",
 };
 // 辅助函数
+const pickArenaTargetId = (targets) => {
+  if (!targets) return null;
+
+  // Handle if targets is an array directly
+  if (Array.isArray(targets)) {
+    const candidate = targets[0];
+    return candidate?.roleId || candidate?.id || candidate?.targetId;
+  }
+
+  const candidate =
+    targets?.rankList?.[0] ||
+    targets?.roleList?.[0] ||
+    targets?.targets?.[0] ||
+    targets?.targetList?.[0] ||
+    targets?.list?.[0];
+
+  if (candidate) {
+    if (candidate.roleId) return candidate.roleId;
+    if (candidate.id) return candidate.id;
+    if (candidate.targetId) return candidate.targetId;
+  }
+
+  return targets?.roleId || targets?.id || targets?.targetId;
+};
+
+// 任务 13 的完成状态和今日免费次数独立。只在服务器计数可信时发起挑战。
+const getArenaRemainingFree = (role) => {
+  const key = "area:arena:last";
+  if (!role.statistics || !role.statisticsTime) return 0;
+  const stamp = role.statisticsTime[key];
+  const used = role.statistics[key];
+  if (stamp === undefined && used === undefined) return 3;
+  if (!Number.isFinite(stamp) || stamp < 0) return 0;
+  if (stamp < role.dailyTask.dailyTime) return 3;
+  if (!Number.isInteger(used) || used < 0) return 0;
+  return Math.max(0, 3 - used);
+};
+
+
 const getTodayBossId = (dailyTime) => {
   const DAY_BOSS_MAP = [9904, 9905, 9901, 9902, 9903, 9904, 9905]; // 周日~周六
   const dayOfWeek = new Date((dailyTime + 8 * 60 * 60) * 1000).getUTCDay();
@@ -305,16 +344,6 @@ export class DailyTaskRunner {
     const isTodayAvailable = (stamp) =>
       !Number.isFinite(stamp) || stamp < roleData.dailyTask.dailyTime;
 
-    // 官方字段：area:arena:last 记录今日竞技场战斗次数，每天免费上限 3 次
-    const getArenaRemainingFree = (role = this.roleData) => {
-      const statKey = "area:arena:last";
-      const statsTime = role?.statisticsTime?.[statKey] ?? 0;
-      const isToday =
-        Number.isFinite(statsTime) &&
-        statsTime >= (role?.dailyTask?.dailyTime || 0);
-      const usedToday = isToday ? Number(role?.statistics?.[statKey]) || 0 : 0;
-      return Math.max(0, 3 - usedToday);
-    };
 
     const taskList = [];
 
@@ -507,15 +536,13 @@ export class DailyTaskRunner {
       });
     }
 
-    // 2. 竞技场（按官方 area:arena:last 动态判断，把免费次数打满）
-    if (
-      settings.arenaEnable &&
-      (getArenaRemainingFree() > 0 || !isTaskCompleted(13))
-    ) {
+    // 2. 竞技场
+    const arenaAttempts = getArenaRemainingFree(roleData);
+    if (settings.arenaEnable && arenaAttempts > 0) {
       taskList.push({
         name: "竞技场免费挑战",
         execute: async () => {
-          this.log("开始竞技场免费战斗流程");
+          this.log("开始竞技场战斗流程");
           const hour = new Date().getHours();
           if (hour < 6) {
             this.log("当前时间未到6点，跳过竞技场战斗", "warning");
@@ -531,59 +558,51 @@ export class DailyTaskRunner {
             settings.arenaFormation,
             "竞技场阵容",
           );
-          try {
-            await this.executeGameCommand(
-              tokenId,
-              "arena_startarea",
-              {},
-              "开始竞技场",
-            );
-          } catch (e) {
-            this.log(`进入竞技场提示: ${e.message}`, "info");
-          }
+          await this.executeGameCommand(
+            tokenId,
+            "arena_startarea",
+            {},
+            "开始竞技场",
+          );
 
-          let battleCount = 0;
-          const maxSafetyLimit = 5;
-          while (
-            (getArenaRemainingFree() > 0 || !isTaskCompleted(13)) &&
-            battleCount < maxSafetyLimit
-          ) {
-            const leftFree = getArenaRemainingFree();
-            battleCount++;
-            this.log(
-              `竞技场战斗 第${battleCount}场 (当前剩余免费: ${leftFree}次)`,
-            );
-
+          let remaining = getArenaRemainingFree(
+            await this.refreshServerRole(tokenId),
+          );
+          for (let i = 1; i <= arenaAttempts && remaining > 0; i++) {
+            this.log(`竞技场战斗 ${i}/${arenaAttempts}`);
             const targets = await this.executeGameCommand(
               tokenId,
               "arena_getareatarget",
               {},
-              `获取竞技场目标${battleCount}`,
+              `获取竞技场目标${i}`,
             );
 
-            const targetId = targets?.roleList?.[0]?.roleId;
+            const targetId = pickArenaTargetId(targets);
             if (targetId) {
               await this.executeGameCommand(
                 tokenId,
                 "fight_startareaarena",
                 { targetId },
-                `竞技场战斗第${battleCount}场`,
+                `竞技场战斗${i}`,
                 10000,
               );
             } else {
               this.log(
-                `竞技场战斗第${battleCount}场 - 未找到可用目标: ${JSON.stringify(targets)}`,
+                `竞技场战斗${i} - 未找到目标: ${JSON.stringify(targets)}`,
                 "warning",
               );
               return false;
             }
-
-            await this.refreshServerRole(tokenId);
             await this.sleep(1000);
+            const next = getArenaRemainingFree(
+              await this.refreshServerRole(tokenId),
+            );
+            if (next >= remaining) {
+              this.log("竞技场次数未更新，停止挑战以免消耗额外资源", "warning");
+              return false;
+            }
+            remaining = next;
           }
-
-          this.log(`竞技场战斗流程结束，共执行 ${battleCount} 场`);
-          return true;
         },
       });
     }
@@ -945,12 +964,17 @@ export class DailyTaskRunner {
           consecutiveFailures++;
           if (this.activeCondition === undefined) supplementalIncomplete++;
           this.log(`任务执行失败: ${task.name} - ${error.message}`, "error");
-          // 领取奖励的步骤都排在最后：一步失败就整轮 throw 会把奖励全丢掉。
-          // 所以单步失败只跳过这一步，连续 3 步都失败才中止。
+          // 领取奖励的步骤都排在最后：一步业务失败就整轮 throw 会把奖励全丢掉。
+          // 业务错误（服务器返回了数字错误码）单步跳过；连续 3 步失败才中止。
+          // 传输错误、限流（200400/12400000）、服务器状态不可用则立即中止。
           if (error.serverStateUnavailable) {
             this.log("服务器状态不可用，中止本轮并等待重新读取", "error");
             throw error;
           }
+          const message = error.message || "";
+          const isBusinessError = /服务器错误:\s*\d+/.test(message);
+          const isRateLimited = /\b(?:200400|12400000)\b/.test(message);
+          if (!isBusinessError || isRateLimited) throw error;
           if (consecutiveFailures < 3) {
             this.log(
               `跳过该步，继续后续步骤（连续失败 ${consecutiveFailures}/3）`,

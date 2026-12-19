@@ -59,6 +59,7 @@ function fixture({
       taskDelay: 0,
     },
     addLog: (log) => logs.push(log),
+    describeError: (error) => String(error?.message || error),
     message: { info() {}, warning() {}, success() {} },
     setTimeout: (callback) => {
       callback();
