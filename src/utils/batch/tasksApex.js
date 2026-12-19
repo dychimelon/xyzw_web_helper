@@ -75,25 +75,6 @@ const resolveOpenGuesses = (nowMs) => {
  * @param {object} deps - 依赖项
  * @returns {object} 任务函数集合
  */
-/**
- * 赛事（逐鹿盐山）每周任务配置 —— 从客户端任务界面反推（2026-11-18 22:32 截图）：
- *   胜出1场 / 胜出2场 / 胜出4场 / 参与1次盐场 / 助威1次 / 活跃度50 / 活跃度100
- *
- * 注意 `taskProgress` 的 key 是「进度类型」，不是 confId：
- *   1 = 本周胜场数，2 = 本周活跃度，3 = 盐场参与次数，4 = 助威次数（没出现即 0）
- * 实测：活跃度 330 时 confId 4、5 可领（奖励 16001x5 / x10，与界面一致）；
- * 胜场 0 时 confId 2 会被服务端回 200020 —— 说明不能拿 progress[confId] 直接比。
- */
-const APEX_TASK_RULES = [
-  { confId: 1, name: "本周胜出1场", type: "1", need: 1 },
-  { confId: 2, name: "本周胜出2场", type: "1", need: 2 },
-  { confId: 3, name: "本周胜出4场", type: "1", need: 4 },
-  { confId: 4, name: "本周活跃度50", type: "2", need: 50 },
-  { confId: 5, name: "本周活跃度100", type: "2", need: 100 },
-  { confId: 6, name: "参与1次盐场", type: "3", need: 1 },
-  { confId: 7, name: "本周助威1次", type: "4", need: 1 },
-];
-
 export function createTasksApex(deps) {
   const {
     selectedTokens,
@@ -358,158 +339,6 @@ export function createTasksApex(deps) {
   };
 
   /**
-   * 赛事每日任务领奖（apex_taskclaim）。
-   *
-   * 抓包（2026-11-18 22:15，账号 89072645）：
-   *   apex_taskclaim { confId: 4 } → { reward:[{type:3,itemId:16001,value:5}],
-   *                                   apexRoleInfo:{ taskClaimedMap:{"4":true}, voteItemCnt:50 } }
-   *   apex_getroleinfo {}          → apexRoleInfo.taskClaimedMap / taskProgress / resetTime.day
-   *
-   * 任务配置表不在本地，confId 只能按序号尝试；已领/未完成都会返回错误码，
-   * 这里按文案区分「跳过」和「失败」，不会中断其它任务。
-   */
-  const batchApexClaimTasks = async () => {
-    if (isRunning.value || selectedTokens.value.length === 0) return;
-    isRunning.value = true;
-    shouldStop.value = false;
-    const label = "领取赛事每日奖励";
-
-    selectedTokens.value.forEach((id) => {
-      tokenStatus.value[id] = "waiting";
-    });
-
-    const taskPromises = selectedTokens.value.map(async (tokenId) => {
-      if (shouldStop.value) return;
-      tokenStatus.value[tokenId] = "running";
-      const token = tokens.value.find((t) => t.id === tokenId);
-      if (!token) {
-        tokenStatus.value[tokenId] = "failed";
-        return;
-      }
-
-      const log = (text, type = "info") =>
-        addLog({
-          time: new Date().toLocaleTimeString(),
-          message: `${token.name}: ${text}`,
-          type,
-        });
-
-      try {
-        await ensureConnection(tokenId);
-
-        // 1) 已领取状态 + 进度（resetTime.day 也用于时间校准）
-        const roleResp = await sendApex(ApexAction.READ, (queuedMs) =>
-          tokenStore.sendMessageWithPromise(
-            tokenId,
-            "apex_getroleinfo",
-            {},
-            TIMEOUT_MS + queuedMs,
-          ),
-        );
-        const apexInfo = roleResp?.apexRoleInfo || {};
-        const claimed = apexInfo.taskClaimedMap || {};
-        const progress = apexInfo.taskProgress || {};
-        log(
-          `赛事任务进度 ${JSON.stringify(apexInfo.taskProgress || {})}｜已领取 ${
-            Object.keys(claimed).join(",") || "无"
-          }`,
-        );
-
-        let got = 0;
-        for (const rule of APEX_TASK_RULES) {
-          const confId = rule.confId;
-          if (shouldStop.value) break;
-          if (claimed[String(confId)]) {
-            log(`任务 ${confId}（${rule.name}）已领取，跳过`);
-            continue;
-          }
-          // 只领真正达标的：进度取自 taskProgress[进度类型]，不是 taskProgress[confId]
-          const value = Number(progress[rule.type] || 0);
-          if (value < rule.need) {
-            log(
-              `任务 ${confId}（${rule.name}）未达成：${value}/${rule.need}，跳过`,
-            );
-            continue;
-          }
-          try {
-            const res = await sendApex(ApexAction.READ, (queuedMs) =>
-              tokenStore.sendMessageWithPromise(
-                tokenId,
-                "apex_taskclaim",
-                { confId },
-                TIMEOUT_MS + queuedMs,
-              ),
-            );
-            const rewards = res?.reward || [];
-            if (rewards.length) {
-              got += 1;
-              claimed[String(confId)] = true;
-              log(
-                `任务 ${confId}（${rule.name}）领取成功：${rewards
-                  .map((item) => `${item.itemId}x${item.value}`)
-                  .join(" ")}`,
-                "success",
-              );
-            } else {
-              log(`任务 ${confId} 已处理（无可领奖励）`, "warning");
-            }
-          } catch (error) {
-            const text = String(error.message || error);
-            const code = Number(error.code) || 0;
-            const clean = text.replace(/^服务器错误:\s*\d+\s*-\s*/, "");
-            if (code === 200020) {
-              // 服务端把“条件未满足”也回成 200020（出了点小问题），当软失败处理
-              log(`任务 ${confId} 未达领取条件（200020），跳过`, "warning");
-            } else if (
-              /已领取|已经领取|已完成|不存在|未完成|未达成|不满足|条件|不足/.test(
-                text,
-              )
-            ) {
-              log(`任务 ${confId} 暂不可领：${clean}`);
-            } else {
-              log(
-                `任务 ${confId} 领取失败${code ? `（${code}）` : ""}：${clean}`,
-                "error",
-              );
-            }
-          }
-          // apex_* 有频控（200400 操作太快），逐条之间留间隔
-          await new Promise((resolve) => setTimeout(resolve, 700));
-        }
-
-        tokenStatus.value[tokenId] = "completed";
-        log(
-          got ? `领取完成，共 ${got} 个任务奖励` : "没有可领取的任务奖励",
-          got ? "success" : "warning",
-        );
-      } catch (error) {
-        tokenStatus.value[tokenId] = "failed";
-        addLog({
-          time: new Date().toLocaleTimeString(),
-          message: `${token.name} ${label}失败: ${error.message || "未知错误"}`,
-          type: "error",
-        });
-      } finally {
-        tokenStore.closeWebSocketConnection(tokenId);
-        releaseConnectionSlot();
-        addLog({
-          time: new Date().toLocaleTimeString(),
-          message: `${token.name} 连接已关闭  (队列: ${connectionQueue.active}/${batchSettings.maxActive})`,
-          type: "info",
-        });
-      }
-    });
-
-    try {
-      await Promise.all(taskPromises);
-    } finally {
-      isRunning.value = false;
-      currentRunningTokenId.value = null;
-    }
-    message.success(`批量${label}结束`);
-  };
-
-  /**
    * 一键助威：给「第1组票数第1名」的队伍投出全部剩余助威票。
    *
    * 抓包（2026-11-18 22:38，账号 89072645）：
@@ -670,7 +499,6 @@ export function createTasksApex(deps) {
 
   return {
     batchApexGuess,
-    batchApexClaimTasks,
     batchApexVote,
   };
 }

@@ -742,10 +742,10 @@
               </n-space>
               <div class="pkroom-hint">
                 预约服务端当前推送的赛事（pkroom_appoint，请求体为空）。成功后开赛可领奖励；
-                已预约的账号会显示「已预约」并跳过，日志里会带上房间名与开赛时间。
+                已预约的账号按「已预约」处理，查不到赛事或不在预约时间时黄色提示并跳过。
                 <br />
-                每日奖励走 apex_taskclaim：先读 apex_getroleinfo，已领取的和进度为 0 的直接跳过，
-                只领真正可领的任务。
+                每日奖励走 apex_taskclaim：先读 apex_getroleinfo，只领进度已达标且未领取的任务；
+                服务端未确认领奖结果时立即停止并报错，不会重发第二次。
               </div>
             </n-tab-pane>
             <n-tab-pane name="nightmare" tab="十殿">
@@ -3117,13 +3117,13 @@ import { apexScheduleMap } from "@/utils/apexStageMap";
 import {
   addTaskSaveLog,
   availableTasks,
-  migrateScheduledTasks,
   bossTimesOptions,
   // Constants
   boxTypeOptions,
   calculateMonthProgress,
   calculateNextExecutionTime,
   calculateNextRuns,
+  createEventTasks,
   createTasksApex,
   createTasksArena,
   createTasksBottle,
@@ -3135,7 +3135,6 @@ import {
   createTasksItem,
   createTasksLegacy,
   createTasksNightmareReward,
-  createTasksPkRoom,
   createTasksStore,
   createTasksTower,
   createTasksXuanwuBlessing,
@@ -3145,6 +3144,7 @@ import {
   getTodayStartSec,
   isTodayAvailable,
   matchesCronExpression,
+  migrateScheduledTasks,
   pickArenaTargetId,
   validateCronExpression,
 } from "@/utils/batch";
@@ -4533,7 +4533,6 @@ watch(
 
 // Task scheduler variables - moved to component level scope
 const intervalId = ref(null);
-let lastTaskExecution = null;
 // 最近一次"有活动"（打日志）的时间：长任务（比如爬怪异塔要跑几十分钟）一直在打日志，
 // 用它判断卡死才准；只看计划任务时间会把正常的长任务当成卡死，把 isRunning 强行置回 false。
 let lastActivityAt = Date.now();
@@ -4668,7 +4667,6 @@ const startScheduler = () => {
             localStorage.setItem(`lastRunDay_${task.id}`, dayKeyOf(matchedAt));
 
             // Execute the task
-            lastTaskExecution = Date.now();
             enqueueScheduledTask(task);
           } else {
             // Only log once per minute to avoid spamming logs
@@ -6245,6 +6243,7 @@ const createTaskDeps = () => ({
   isRunning,
   shouldStop,
   ensureConnection,
+  waitForConnectionSlot,
   releaseConnectionSlot,
   connectionQueue,
   batchSettings,
@@ -6347,14 +6346,14 @@ const { batchLegacyClaim, batchLegacyGiftSendEnhanced } = tasksLegacy;
 const tasksFootball = createTasksFootball(createTaskDeps());
 const { batchFootballBet } = tasksFootball;
 
-const tasksPkRoom = createTasksPkRoom(createTaskDeps());
-const { batchAppointPkRoom } = tasksPkRoom;
-
 const tasksNightmareReward = createTasksNightmareReward(createTaskDeps());
 const { batchNightmareReward } = tasksNightmareReward;
 
 const tasksApex = createTasksApex(createTaskDeps());
-const { batchApexGuess, batchApexClaimTasks, batchApexVote } = tasksApex;
+const { batchApexGuess, batchApexVote } = tasksApex;
+const { batchAppointPkRoom, batchApexClaimTasks } = createEventTasks(
+  createTaskDeps(),
+);
 
 // 助威目标名次（按票数倒序，默认第 1 名）
 const voteRank = ref(1);

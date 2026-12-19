@@ -15,13 +15,13 @@ export { createTasksArena } from "./tasksArena.js";
 export { createTasksBottle } from "./tasksBottle.js";
 export { createTasksCampChallenge } from "./tasksCampChallenge.js";
 export { createTasksDungeon } from "./tasksDungeon.js";
+export { createEventTasks } from "./tasksEvents.js";
 export { createTasksFootball } from "./tasksFootball.js";
 // Task factories
 export { createTasksHangUp } from "./tasksHangUp.js";
 export { createTasksItem } from "./tasksItem.js";
 export { createTasksLegacy } from "./tasksLegacy.js";
 export { createTasksNightmareReward } from "./tasksNightmareReward.js";
-export { createTasksPkRoom } from "./tasksPkRoom.js";
 export { createTasksStore } from "./tasksStore.js";
 export { createTasksTower } from "./tasksTower.js";
 export { createTasksXuanwuBlessing } from "./tasksXuanwuBlessing.js";
