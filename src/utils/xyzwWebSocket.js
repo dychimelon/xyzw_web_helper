@@ -1253,6 +1253,7 @@ export class XyzwWebSocketClient {
       presetteam_getinforesp: "presetteam_getinfo",
       mail_claimallattachmentresp: "mail_claimallattachment",
       store_buyresp: "store_purchase",
+      store_goodslistresp: "store_goodslist",
       store_getpurchaseresp: "store_getpurchase",
       store_setpurchaseresp: "store_setpurchase",
       store_getpurchasehistoryresp: "store_getpurchasehistory",
