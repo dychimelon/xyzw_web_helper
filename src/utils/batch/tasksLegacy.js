@@ -31,7 +31,10 @@ export function createTasksLegacy(deps) {
   } = deps;
 
   /**
-   * 批量领取功法残卷
+   * 批量领取功法残卷（顺便开始探索）
+   * 流程：先查 legacy_getinfo 看探索是否在进行中
+   *   - 探索中：尝试 legacy_claimhangup 领取（未到时间会失败，只告警）
+   *   - 没在探索（或刚领完）：发 legacy_beginhangup 开始探索
    */
   const batchLegacyClaim = async () => {
     if (selectedTokens.value.length === 0) return;
@@ -47,40 +50,92 @@ export function createTasksLegacy(deps) {
       tokenStatus.value[tokenId] = "running";
 
       const token = tokens.value.find((t) => t.id === tokenId);
-      try {
+      const log = (text, type = "info") =>
         addLog({
           time: new Date().toLocaleTimeString(),
-          message: `=== 开始领取功法残卷: ${token.name} ===`,
-          type: "info",
+          message: `${token?.name || tokenId}: ${text}`,
+          type,
         });
+      try {
+        log("=== 开始处理功法残卷（领取 / 开始探索） ===");
         await ensureConnection(tokenId);
 
-        const LegacyClaimHangUpResp = await tokenStore.sendMessageWithPromise(
-          tokenId,
-          "legacy_claimhangup",
-          {},
-          5000,
-        );
-        addLog({
-          time: new Date().toLocaleTimeString(),
-          message: `=== ${token.name} 成功领取功法残卷${LegacyClaimHangUpResp.reward[0].value}，共有${LegacyClaimHangUpResp.role.items[37007].quantity}个`,
-          type: "success",
-        });
+        const send = (cmd, params = {}, timeout = 8000) =>
+          tokenStore.sendMessageWithPromise(tokenId, cmd, params, timeout);
+
+        // 1) 先读状态：legacy_getinfo 返回的 roleLegacy 里有 hangUpBeginTime
+        let hangUpBeginTime = 0;
+        let stateKnown = false;
+        try {
+          const info = await send("legacy_getinfo", {});
+          const legacy =
+            info?.roleLegacy ||
+            info?.data?.roleLegacy ||
+            info?.data ||
+            info ||
+            {};
+          if (
+            legacy &&
+            typeof legacy === "object" &&
+            Object.prototype.hasOwnProperty.call(legacy, "hangUpBeginTime")
+          ) {
+            hangUpBeginTime = Number(legacy.hangUpBeginTime) || 0;
+            stateKnown = true;
+            log(
+              `当前探索状态：${hangUpBeginTime > 0 ? "探索中" : "未开始"}`,
+            );
+          }
+        } catch (error) {
+          log(`读取功法信息失败：${error.message}`, "warning");
+        }
+
+        // 2) 探索中（或状态未知）→ 尝试领取
+        let claimed = false;
+        if (!stateKnown || hangUpBeginTime > 0) {
+          try {
+            const res = await send("legacy_claimhangup", {});
+            const rewardValue = res?.reward?.[0]?.value;
+            const quantity = res?.role?.items?.[37007]?.quantity;
+            log(
+              `领取功法残卷成功${rewardValue !== undefined ? ` +${rewardValue}` : ""}${quantity !== undefined ? `，现有 ${quantity} 个` : ""}`,
+              "success",
+            );
+            claimed = true;
+          } catch (error) {
+            if (stateKnown && hangUpBeginTime > 0) {
+              log(
+                `领取失败（探索中，可能还没到可领取时间）：${error.message}`,
+                "warning",
+              );
+            } else {
+              log(`领取失败：${error.message}`, "warning");
+            }
+          }
+        } else {
+          log("当前没有进行中的探索，跳过领取");
+        }
+
+        // 3) 没在探索（或刚领完）→ 点「开始探索」
+        if (!stateKnown || hangUpBeginTime === 0 || claimed) {
+          try {
+            await send("legacy_beginhangup", {});
+            log("已开始探索", "success");
+          } catch (error) {
+            log(`开始探索失败：${error.message}`, "warning");
+          }
+        }
+
         tokenStatus.value[tokenId] = "completed";
       } catch (error) {
         console.error(error);
         tokenStatus.value[tokenId] = "failed";
-        addLog({
-          time: new Date().toLocaleTimeString(),
-          message: `=== ${token.name} 领取功法残卷失败: ${error.message || "未知错误"}`,
-          type: "error",
-        });
+        log(`领取功法残卷失败: ${error.message || "未知错误"}`, "error");
       } finally {
         tokenStore.closeWebSocketConnection(tokenId);
         releaseConnectionSlot();
         addLog({
           time: new Date().toLocaleTimeString(),
-          message: `${token.name} 连接已关闭  (队列: ${connectionQueue.active}/${batchSettings.maxActive})`,
+          message: `${token?.name || tokenId} 连接已关闭  (队列: ${connectionQueue.active}/${batchSettings.maxActive})`,
           type: "info",
         });
       }
