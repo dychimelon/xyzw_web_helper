@@ -3875,11 +3875,29 @@
         scriptList.scrollTop = prevScrollTop;
       }
       
+      // 内置增强脚本（enhancements/registry.js）的代码每次启动都会重新拉取，
+      // 不需要按每个账号的 localStorage 作用域重复保存 1.5MB 代码；只保存
+      // 体积很小的启用状态，否则 3 个窗口就能把 localStorage 配额占满。
+      buildStoredScripts() {
+        const builtinState = {};
+        const stored = this.scripts.map((script) => {
+          if (!script.builtin) return script;
+          builtinState[script.id] = script.enabled === true;
+          return { ...script, code: "", enabled: false };
+        });
+        try {
+          localStorage.setItem('xyzw_enhancement_state_v1', JSON.stringify(builtinState));
+        } catch (e) {
+          console.warn('[saveScripts] 保存内置脚本开关失败:', e);
+        }
+        return stored;
+      }
+
       // 保存脚本（使用 localStorage 分块存储）
       saveScripts() {
         try {
           // 先尝试直接存储
-          const data = JSON.stringify(this.scripts);
+          const data = JSON.stringify(this.buildStoredScripts());
           const sizeInMB = new Blob([data]).size / (1024 * 1024);
           console.log(`[saveScripts] 准备保存 ${this.scripts.length} 个脚本, 数据大小: ${sizeInMB.toFixed(2)}MB`);
           
@@ -3941,7 +3959,7 @@
           this.cleanupChunkedData();
           
           // 分离大脚本代码（超过50KB的单独存储）
-          const scriptsWithoutLargeCode = this.scripts.map(script => {
+          const scriptsWithoutLargeCode = this.buildStoredScripts().map(script => {
             const codeSize = new Blob([script.code || '']).size;
             
             if (codeSize > 50 * 1024) {

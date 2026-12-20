@@ -70,10 +70,22 @@
     });
   }
 
+  var ENHANCEMENT_STATE_KEY = "xyzw_enhancement_state_v1";
+
+  function readEnhancementState() {
+    try {
+      var state = JSON.parse(localStorage.getItem(ENHANCEMENT_STATE_KEY) || "{}");
+      return state && typeof state === "object" ? state : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
   function applyToManager(manager, entries) {
     var nowIso = new Date().toISOString();
     // 分类展示顺序以 manifest.categories 为准（雪花 renderScriptList 会读这个字段）
     if (CATEGORY_ORDER.length) manager.enhancementCategories = CATEGORY_ORDER.slice();
+    var builtinState = readEnhancementState();
     var added = 0;
     var refreshed = 0;
     var metaChanged = 0;
@@ -87,13 +99,20 @@
         }
       }
 
+      var savedEnabled = Object.prototype.hasOwnProperty.call(builtinState, b.id)
+        ? builtinState[b.id] === true
+        : null;
+
       if (existing) {
-        // 已登记：保留用户的开关状态；仅在脚本文件内容变化时刷新代码，不重复运行。
-        if (b.code && existing.code !== b.code) {
-          existing.code = b.code;
-          existing.codeSize = b.code.length;
-          refreshed++;
-          console.log(TAG, "已更新脚本代码:", b.name);
+        // 内置脚本的代码不落 localStorage（见 xh.js buildStoredScripts），
+        // 每次启动都用这里重新拉到的代码刷新。
+        if (existing.builtin !== true) {
+          existing.builtin = true;
+          metaChanged++;
+        }
+        if (savedEnabled !== null && existing.enabled !== savedEnabled) {
+          existing.enabled = savedEnabled;
+          metaChanged++;
         }
         // 名称 / 分类 / 描述以 manifest 为准，方便改文案后立刻看到
         if (b.name && existing.name !== b.name) {
@@ -109,6 +128,12 @@
           existing.metadata = { name: b.name, description: b.description };
           metaChanged++;
         }
+        if (b.code && existing.code !== b.code) {
+          existing.code = b.code;
+          existing.codeSize = b.code.length;
+          refreshed++;
+          console.log(TAG, "已更新脚本代码:", b.name);
+        }
         return;
       }
 
@@ -119,8 +144,9 @@
         version: b.version || "",
         author: "内置",
         fileName: b.file,
+        builtin: true,
         code: b.code || "",
-        enabled: b.defaultEnabled === true,
+        enabled: savedEnabled !== null ? savedEnabled : b.defaultEnabled === true,
         description: b.description || "",
         metadata: { name: b.name, description: b.description || "" },
         createdAt: nowIso,
@@ -129,6 +155,30 @@
       });
       added++;
       console.log(TAG, "已注册（默认关闭）:", b.name);
+    });
+
+    // 已启用的内置脚本此前只保存了开关状态、没有保存代码；
+    // 这里用刚拉到的代码启动。旧格式里已经运行过的先停掉再重启。
+    manager.scripts.forEach(function (script) {
+      if (!script.builtin) return;
+      var active = manager.activeScripts && manager.activeScripts.has(script.id);
+      if (!script.enabled) {
+        if (active) {
+          try {
+            manager.stopScript(script);
+          } catch (e) {
+            console.warn(TAG, "停止内置脚本失败:", e);
+          }
+        }
+        return;
+      }
+      try {
+        if (active) manager.stopScript(script);
+        manager.runScript(script);
+        if (manager.activeScripts) manager.activeScripts.add(script.id);
+      } catch (e) {
+        console.warn(TAG, "启动内置脚本失败:", script.name, e);
+      }
     });
 
     if (!added && !refreshed && !metaChanged) return;

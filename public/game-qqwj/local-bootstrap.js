@@ -65,8 +65,7 @@
   function sceneReady() {
     try {
       const cc = root.cc;
-      if (cc?.director?.getScene?.()) return true;
-      return Boolean(cc?.renderer?.canvas);
+      return Boolean(cc?.director?.getScene?.());
     } catch {
       return false;
     }
@@ -201,7 +200,9 @@
         postToParent("ready");
         return;
       }
-      if (Date.now() - startedAt < 180_000) {
+      // 客户端在窗口较多时可能要加载很久；轮询最多 10 分钟，避免场景稍晚
+      // 创建时父页面永远收不到 ready。
+      if (Date.now() - startedAt < 600_000) {
         root.setTimeout(pollReady, 1000);
       }
     };
