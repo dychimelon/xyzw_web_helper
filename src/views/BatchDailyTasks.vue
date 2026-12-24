@@ -3148,6 +3148,7 @@ import {
   pickArenaTargetId,
   validateCronExpression,
 } from "@/utils/batch";
+import { batchTaskLogs } from "@/utils/batch/batchTaskLogs";
 import {
   blackMarketItemCatalog,
   createBlackMarketPurchaseEntry,
@@ -5788,7 +5789,8 @@ const saveTaskTemplate = () => {
 
 const currentRunningTokenId = ref(null);
 const currentProgress = ref(0);
-const logs = ref([]);
+// 模块级单例：切到 Token 管理 / 首页等顶部导航再切回来，日志仍然保留。
+const logs = batchTaskLogs;
 // 每打一条日志就刷新 lastActivityAt，healthCheck 用它判断任务是否真的卡死
 watch(
   () => logs.value[logs.value.length - 1],
