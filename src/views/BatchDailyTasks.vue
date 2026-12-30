@@ -744,7 +744,8 @@
                 预约服务端当前推送的赛事（pkroom_appoint，请求体为空）。成功后开赛可领奖励；
                 已预约的账号按「已预约」处理，查不到赛事或不在预约时间时黄色提示并跳过。
                 <br />
-                每日奖励走 apex_taskclaim：先读 apex_getroleinfo，只领进度已达标且未领取的任务；
+                每日奖励走 apex_taskclaim：先读
+                apex_getroleinfo，只领进度已达标且未领取的任务；
                 服务端未确认领奖结果时立即停止并报错，不会重发第二次。
               </div>
             </n-tab-pane>
@@ -760,9 +761,9 @@
               </n-space>
               <div class="pkroom-hint">
                 流程：领铃铛（nightmare_claimweekreward）→ 把剩余次数全部
-                roll（nightmare_clickturntable，每次间隔 1 秒）→ 尝试领取额外次数
-                （nightmare_claimturnrewardtimes）→ 领到就继续 roll，领不到就结束。
-                周上限 8 次，每通一关多 1 次。
+                roll（nightmare_clickturntable，每次间隔 1 秒）→
+                尝试领取额外次数 （nightmare_claimturnrewardtimes）→ 领到就继续
+                roll，领不到就结束。 周上限 8 次，每通一关多 1 次。
               </div>
             </n-tab-pane>
           </n-tabs>
@@ -3155,6 +3156,11 @@ import {
   defaultBlackMarketPurchaseList,
   normalizeBlackMarketPurchaseList,
 } from "@/utils/batch/blackMarketConfig";
+import {
+  createScopedTaskExecutor,
+  createSelectionBoundTasks,
+  snapshotTokenSelection,
+} from "@/utils/batch/taskSelection";
 import { DailyTaskRunner } from "@/utils/dailyTaskRunner";
 import { describeError } from "@/utils/dailyTaskState";
 import { goldItemsConfig, merchantConfig } from "@/utils/dreamConstants";
@@ -4883,7 +4889,7 @@ function getScheduledTask(taskName) {
 }
 
 // Verify task dependencies - 只验证基础依赖，WebSocket连接由具体任务函数处理
-const verifyTaskDependencies = async (task) => {
+const verifyTaskDependencies = async (task, tokenIds = task.selectedTokens) => {
   addLog({
     time: new Date().toLocaleTimeString(),
     message: `=== 开始验证定时任务 ${task.name} 的依赖 ===`,
@@ -4945,7 +4951,7 @@ const verifyTaskDependencies = async (task) => {
 
   // 直接使用所有选中的token，WebSocket连接由具体任务函数内部管理
   // ensureConnection函数会自动处理并行连接和连接池管理
-  const connectedTokens = task.selectedTokens.map((tokenId) => {
+  const connectedTokens = tokenIds.map((tokenId) => {
     const tokenName =
       tokenStore.gameTokens.find((t) => t.id === tokenId)?.name || tokenId;
     return { id: tokenId, name: tokenName };
@@ -4957,9 +4963,6 @@ const verifyTaskDependencies = async (task) => {
     message: `✅ 将使用 ${connectedTokens.length} 个账号执行任务`,
     type: "info",
   });
-
-  // Store connected tokens for execution
-  task.connectedTokens = connectedTokens.map((t) => t.id);
 
   addLog({
     time: new Date().toLocaleTimeString(),
@@ -4978,8 +4981,11 @@ const executeScheduledTask = async (task) => {
   });
 
   try {
+    // 一次定时任务只使用启动时的账号快照；运行中页面改选账号，既不能改变本次任务，
+    // 也不能被本次任务反向覆盖。
+    const taskTokenIds = [...task.selectedTokens];
     // Verify dependencies before executing task
-    const dependenciesValid = await verifyTaskDependencies(task);
+    const dependenciesValid = await verifyTaskDependencies(task, taskTokenIds);
     if (!dependenciesValid) {
       addLog({
         time: new Date().toLocaleTimeString(),
@@ -4989,18 +4995,14 @@ const executeScheduledTask = async (task) => {
       return;
     }
 
-    // Filter out tokens that don't exist in current tokens.value
-    const availableTokens = (
-      task.connectedTokens || task.selectedTokens
-    ).filter((tokenId) => {
+    // Filter out tokens that don't exist in current tokens.value.
+    const availableTokens = taskTokenIds.filter((tokenId) => {
       return tokens.value.some((t) => t.id === tokenId);
     });
 
-    const missingTokens = (task.connectedTokens || task.selectedTokens).filter(
-      (tokenId) => {
-        return !tokens.value.some((t) => t.id === tokenId);
-      },
-    );
+    const missingTokens = taskTokenIds.filter((tokenId) => {
+      return !tokens.value.some((t) => t.id === tokenId);
+    });
 
     if (missingTokens.length > 0) {
       addLog({
@@ -5019,8 +5021,14 @@ const executeScheduledTask = async (task) => {
       return;
     }
 
-    // Always use the latest selectedTokens from the task that exist in current tokens.value
-    selectedTokens.value = [...availableTokens];
+    // 本次定时任务的每个子任务都绑定同一份账号快照，直到整个定时任务结束。
+    const { run: runScheduledTask } = createScopedTaskExecutor(
+      (selection) => ({
+        ...createTaskModules(() => createTaskDeps(selection)),
+        startBatch: () => runDailyBatch(selection),
+      }),
+      availableTokens,
+    );
 
     // Task types share account connections and run state; account-level concurrency stays inside each task.
     for (const taskName of task.selectedTasks) {
@@ -5088,11 +5096,11 @@ const executeScheduledTask = async (task) => {
             "batchLegacyGiftSendEnhanced",
           ].includes(taskName)
         ) {
-          await taskFunction(true);
+          await runScheduledTask(taskName, true);
         } else if (taskName === "batchApplyLegion") {
-          await taskFunction(task.legionApplyTargetId);
+          await runScheduledTask(taskName, task.legionApplyTargetId);
         } else {
-          await taskFunction();
+          await runScheduledTask(taskName);
         }
       } else {
         addLog({
@@ -6238,8 +6246,8 @@ const ensureConnection = async (
   return true;
 };
 
-const createTaskDeps = () => ({
-  selectedTokens,
+const createTaskDeps = (selectedTokenSource = selectedTokens) => ({
+  selectedTokens: selectedTokenSource,
   tokens,
   tokenStatus,
   isRunning,
@@ -6285,8 +6293,34 @@ const createTaskDeps = () => ({
   loadSettings,
 });
 
-// 初始化任务模块
-const tasksHangUp = createTasksHangUp(createTaskDeps());
+// 初始化任务模块。每个任务函数执行时才读取自己的账号快照；页面勾选不会穿透到运行中的任务。
+const createTaskModules = (createDependencies) => ({
+  ...createTasksHangUp(createDependencies()),
+  ...createTasksBottle(createDependencies()),
+  ...createTasksTower(createDependencies()),
+  ...createTasksItem(createDependencies()),
+  ...createTasksDungeon(createDependencies()),
+  ...createTasksArena(createDependencies()),
+  ...createTasksStore(createDependencies()),
+  ...createTasksLegacy(createDependencies()),
+  ...createTasksFootball(createDependencies()),
+  ...createTasksNightmareReward(createDependencies()),
+  ...createTasksApex(createDependencies()),
+  ...createEventTasks(createDependencies()),
+  ...createTasksCampChallenge(createDependencies()),
+  ...createTasksXuanwuBlessing(createDependencies()),
+});
+
+// 只为取得可用任务名，不参与实际执行；真正执行时每次点击都会创建独立实例。
+const taskModuleNames = Object.keys(
+  createTaskModules(() => createTaskDeps(selectedTokens)),
+);
+const uiTasks = createSelectionBoundTasks(
+  taskModuleNames,
+  (selection) => createTaskModules(() => createTaskDeps(selection)),
+  () => selectedTokens.value,
+);
+
 const {
   claimHangUpRewards,
   batchAddHangUpTime,
@@ -6295,13 +6329,8 @@ const {
   batchApplyLegion,
   batchWarGuessCheer,
   queryLegionById,
-} = tasksHangUp;
-
-const tasksBottle = createTasksBottle(createTaskDeps());
-const { resetBottles, batchlingguanzi } = tasksBottle;
-
-const tasksTower = createTasksTower(createTaskDeps());
-const {
+  resetBottles,
+  batchlingguanzi,
   climbTower,
   climbWeirdTower,
   batchClaimFreeEnergy,
@@ -6309,10 +6338,6 @@ const {
   batchUseItems,
   batchMergeItems,
   batchUseAndMergeItems,
-} = tasksTower;
-
-const tasksItem = createTasksItem(createTaskDeps());
-const {
   batchOpenBox,
   batchOpenBoxByPoints,
   batchClaimBoxPointReward,
@@ -6325,37 +6350,29 @@ const {
   batchClaimPeachTasks,
   batchGenieSweep,
   batchGenieSweepPaid,
-} = tasksItem;
-
-const tasksDungeon = createTasksDungeon(createTaskDeps());
-const { batchmengjing, batchBuyDreamItems } = tasksDungeon;
-
-const tasksArena = createTasksArena(createTaskDeps());
-const { batcharenafight, batchTopUpFish, batchTopUpArena } = tasksArena;
-
-const tasksStore = createTasksStore(createTaskDeps());
-const {
+  batchmengjing,
+  batchBuyDreamItems,
+  batcharenafight,
+  batchTopUpFish,
+  batchTopUpArena,
   legion_storebuygoods,
   legionStoreBuySkinCoins,
   store_syncpurchaseconfig,
   store_purchase,
   collection_claimfreereward,
-} = tasksStore;
-
-const tasksLegacy = createTasksLegacy(createTaskDeps());
-const { batchLegacyClaim, batchLegacyGiftSendEnhanced } = tasksLegacy;
-
-const tasksFootball = createTasksFootball(createTaskDeps());
-const { batchFootballBet } = tasksFootball;
-
-const tasksNightmareReward = createTasksNightmareReward(createTaskDeps());
-const { batchNightmareReward } = tasksNightmareReward;
-
-const tasksApex = createTasksApex(createTaskDeps());
-const { batchApexGuess, batchApexVote } = tasksApex;
-const { batchAppointPkRoom, batchApexClaimTasks } = createEventTasks(
-  createTaskDeps(),
-);
+  batchLegacyClaim,
+  batchLegacyGiftSendEnhanced,
+  batchFootballBet,
+  batchNightmareReward,
+  batchApexGuess,
+  batchApexVote,
+  batchAppointPkRoom,
+  batchApexClaimTasks,
+  batchCampChallenge,
+  batchCampChallengePet,
+  batchCampClaimTasks,
+  batchXuanwuBlessing,
+} = uiTasks;
 
 // 助威目标名次（按票数倒序，默认第 1 名）
 const voteRank = ref(1);
@@ -6363,12 +6380,6 @@ const voteRankOptions = Array.from({ length: 7 }, (_, index) => ({
   label: `第${index + 1}名`,
   value: index + 1,
 }));
-
-const tasksCampChallenge = createTasksCampChallenge(createTaskDeps());
-const { batchCampChallenge, batchCampChallengePet, batchCampClaimTasks } =
-  tasksCampChallenge;
-const tasksXuanwuBlessing = createTasksXuanwuBlessing(createTaskDeps());
-const { batchXuanwuBlessing } = tasksXuanwuBlessing;
 
 // 营地挑战模式选择
 const campChallengeMode = ref("pet");
@@ -6411,19 +6422,20 @@ const onFootballPickChange = async (val) => {
   await batchFootballBet(val);
 };
 
-const startBatch = async () => {
-  if (isRunning.value || selectedTokens.value.length === 0) return;
+const runDailyBatch = async (selection) => {
+  const targetTokenIds = [...selection.value];
+  if (isRunning.value || targetTokenIds.length === 0) return;
 
   isRunning.value = true;
   shouldStop.value = false;
 
   // Reset status
-  selectedTokens.value.forEach((id) => {
+  targetTokenIds.forEach((id) => {
     tokenStatus.value[id] = "waiting";
   });
 
   // 并行执行任务，但通过connectionQueue限制并发连接数
-  const taskPromises = selectedTokens.value.map(async (tokenId) => {
+  const taskPromises = targetTokenIds.map(async (tokenId) => {
     if (shouldStop.value) return;
 
     tokenStatus.value[tokenId] = "running";
@@ -6503,13 +6515,16 @@ const startBatch = async () => {
   if (shouldStop.value)
     message.info("批量任务已停止，再次开始将按服务器任务列表补差");
   else if (
-    selectedTokens.value.some((id) =>
+    targetTokenIds.some((id) =>
       ["failed", "pending", "stopped"].includes(tokenStatus.value[id]),
     )
   )
     message.warning("本轮结束，仍有未完成任务，可再次开始继续");
   else message.success("批量任务执行结束");
 };
+
+const startBatch = () =>
+  runDailyBatch(snapshotTokenSelection(selectedTokens.value));
 
 const stopBatch = () => {
   shouldStop.value = true;

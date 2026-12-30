@@ -21,6 +21,7 @@ const names = new Set([
   "releaseConnectionSlot",
   "ensureConnection",
   "startBatch",
+  "runDailyBatch",
 ]);
 const declarations = source.statements
   .filter(
@@ -68,6 +69,7 @@ function fixture({
       state.connected = connectionSucceeds;
       return connectionSucceeds;
     },
+    snapshotTokenSelection: (ids) => ({ value: [...ids] }),
     tokenStore: {
       getWebSocketStatus: () =>
         state.connected ? "connected" : "disconnected",
