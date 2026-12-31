@@ -33,6 +33,7 @@ declare module 'vue-router/auto-routes' {
     '/Link-Games-QQwj': RouteRecordInfo<'/Link-Games-QQwj', '/Link-Games-QQwj', Record<never, never>, Record<never, never>>,
     '/Link-Games-Web': RouteRecordInfo<'/Link-Games-Web', '/Link-Games-Web', Record<never, never>, Record<never, never>>,
     '/Login': RouteRecordInfo<'/Login', '/Login', Record<never, never>, Record<never, never>>,
+    '/MeritBook': RouteRecordInfo<'/MeritBook', '/MeritBook', Record<never, never>, Record<never, never>>,
     '/NotFound': RouteRecordInfo<'/NotFound', '/NotFound', Record<never, never>, Record<never, never>>,
     '/Profile': RouteRecordInfo<'/Profile', '/Profile', Record<never, never>, Record<never, never>>,
     '/PushingLevels': RouteRecordInfo<'/PushingLevels', '/PushingLevels', Record<never, never>, Record<never, never>>,

@@ -51,6 +51,16 @@
             <span>批量日常</span>
           </router-link>
           <router-link
+            to="/admin/merit-book"
+            class="nav-item"
+            active-class="active"
+          >
+            <n-icon>
+              <BookOutline />
+            </n-icon>
+            <span>功德簿</span>
+          </router-link>
+          <router-link
             to="/admin/PushingLevels"
             class="nav-item"
             active-class="active"
@@ -203,6 +213,16 @@
           <span>批量日常</span>
         </router-link>
         <router-link
+          to="/admin/merit-book"
+          class="drawer-item"
+          @click="isMobileMenuOpen = false"
+        >
+          <n-icon>
+            <BookOutline />
+          </n-icon>
+          <span>功德簿</span>
+        </router-link>
+        <router-link
           to="/admin/PushingLevels"
           class="drawer-item"
           @click="isMobileMenuOpen = false"
@@ -295,6 +315,7 @@
 import {
   Archive,
   ArrowUpCircle,
+  BookOutline,
   ChatbubbleEllipsesSharp,
   ChevronDown,
   Cube,
@@ -374,10 +395,12 @@ const handleUserAction = async (key) => {
 
     message.success(`已切换到：${token.name}`);
 
-    if (SWITCH_TO_DASHBOARD && !router.currentRoute.value.path.startsWith("/admin")) {
+    if (
+      SWITCH_TO_DASHBOARD &&
+      !router.currentRoute.value.path.startsWith("/admin")
+    ) {
       router.push("/admin/dashboard");
     }
-    return;
   }
 };
 </script>

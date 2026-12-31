@@ -413,6 +413,14 @@ export function registerDefaultCommands(reg) {
 
     // 咸王宝库
     .register("matchteam_getroleteaminfo")
+    // 功德簿 / 星级挑战
+    .register("matchteam_getteaminfo", { teamId: "" })
+    .register("matchteam_lock", { teamId: "", lockIds: [] })
+    .register("matchteam_memberprepare", { teamId: "" })
+    .register("matchteam_kick", { teamId: "", kickRoleId: 0 })
+    .register("matchteam_setleader", { teamId: "", leaderId: 0 })
+    .register("matchteam_dismiss", { teamId: "" })
+    .register("nmext_getinfo")
     .register("bosstower_getinfo")
     .register("bosstower_startboss")
     .register("bosstower_startbox")
@@ -1295,6 +1303,14 @@ export class XyzwWebSocketClient {
       pearl_unloadskillresp: "pearl_unloadskill",
       // 咸王宝库
       matchteam_getroleteaminforesp: "matchteam_getroleteaminfo",
+      // 功德簿 / 星级挑战
+      matchteam_getteaminforesp: "matchteam_getteaminfo",
+      matchteam_lockresp: "matchteam_lock",
+      matchteam_memberprepareresp: "matchteam_memberprepare",
+      matchteam_kickresp: "matchteam_kick",
+      matchteam_setleaderresp: "matchteam_setleader",
+      matchteam_dismissresp: "matchteam_dismiss",
+      nmext_getinforesp: "nmext_getinfo",
       bosstower_getinforesp: "bosstower_getinfo",
       bosstower_startbossresp: "bosstower_startboss",
       bosstower_startboxresp: "bosstower_startbox",

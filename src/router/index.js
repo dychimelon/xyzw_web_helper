@@ -7,7 +7,9 @@ import { isNowInLegionWarTime } from "@/utils/clubBattleUtils";
 // 否则同一个 /admin/Link-Games 会注册两次
 const generatedRoutes = (autoRoutes.routes ?? []).filter(
   (route) =>
-    !["/link-games", "/link-games-qqwj", "/link-games-web"].includes(route.path.toLowerCase()),
+    !["/link-games", "/link-games-qqwj", "/link-games-web"].includes(
+      route.path.toLowerCase(),
+    ),
 );
 
 const my_routes = [
@@ -133,6 +135,15 @@ const my_routes = [
         component: () => import("@/views/BatchDailyTasks.vue"),
         meta: {
           title: "批量日常",
+          requiresToken: true,
+        },
+      },
+      {
+        path: "merit-book",
+        name: "MeritBook",
+        component: () => import("@/views/MeritBook.vue"),
+        meta: {
+          title: "功德簿",
           requiresToken: true,
         },
       },

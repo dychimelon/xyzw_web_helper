@@ -111,3 +111,41 @@ for (const [file, name] of [
     assert.deepEqual(errors, []);
   });
 }
+
+test("manual merit-book commands are registered and legacy responses resolve", async () => {
+  const { client } = await createClient(
+    "xyzwWebSocket.js",
+    "XyzwWebSocketClient",
+  );
+  const packets = [
+    ["matchteam_getteaminfo", { teamId: "N1" }],
+    ["matchteam_lock", { teamId: "N1", lockIds: [10, 11] }],
+    ["matchteam_memberprepare", { teamId: "N1" }],
+    ["matchteam_kick", { teamId: "N1", kickRoleId: 10 }],
+    ["matchteam_setleader", { teamId: "N1", leaderId: 11 }],
+    ["matchteam_dismiss", { teamId: "N1" }],
+    ["nmext_getinfo", {}],
+  ];
+  for (const [cmd, params] of packets) {
+    const packet = client.registry.build(cmd, 0, 1, params);
+    assert.equal(packet.cmd, cmd);
+    assert.equal(packet.body.teamId, params.teamId);
+    if (params.lockIds) {
+      assert.deepEqual(Array.from(packet.body.lockIds), params.lockIds);
+    }
+    if (params.kickRoleId) {
+      assert.equal(packet.body.kickRoleId, params.kickRoleId);
+    }
+  }
+
+  const lock = client.sendWithPromise("matchteam_lock", {
+    teamId: "N1",
+    lockIds: [10],
+  });
+  client._handlePromiseResponse({
+    cmd: "matchteam_lockresp",
+    code: 0,
+    body: { teamId: "N1" },
+  });
+  assert.equal((await lock).teamId, "N1");
+});
