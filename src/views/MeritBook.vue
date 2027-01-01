@@ -51,7 +51,7 @@
             {{ tokens.length }}
           </span>
           <span v-if="enteredCount > 0">
-            本周本页已录入 <strong>{{ enteredCount }}</strong>
+            本周已录入 <strong>{{ enteredCount }}</strong>
           </span>
           <span v-if="lastScanAt">最近读取 {{ formatTime(lastScanAt) }}</span>
         </div>
@@ -129,7 +129,7 @@
       <div>
         <h3>房间与成员</h3>
         <span class="hint">
-          房间号、成员、队长、准备状态都来自协议读取；“刷新”只会重新读取当前房间。已录入标记只记录本页成功发送的录入操作。
+          房间号、成员、队长、准备和录入状态都来自协议读取；“刷新”只会重新读取当前房间。
         </span>
       </div>
     </div>
@@ -228,10 +228,14 @@
                 >
                   队长
                 </n-tag>
-                <n-tag v-if="room.entries[tokenId]" size="tiny" type="success">
-                  本页已录入
+                <n-tag
+                  v-if="isEntered(room, tokenId)"
+                  size="tiny"
+                  type="success"
+                >
+                  已录入
                 </n-tag>
-                <n-tag v-else size="tiny" :bordered="false">本页未录入</n-tag>
+                <n-tag v-else size="tiny" :bordered="false">未录入</n-tag>
                 <n-tag v-if="isPrepared(room, tokenId)" size="tiny" type="info">
                   已准备
                 </n-tag>
@@ -313,6 +317,18 @@
             <n-tag size="tiny" :type="member.prepared ? 'success' : 'default'">
               {{ member.prepared ? "已准备" : "未准备" }}
             </n-tag>
+            <n-tag size="tiny" :type="member.locked ? 'success' : 'default'">
+              {{ member.locked ? "已录入" : "未录入" }}
+            </n-tag>
+            <n-button
+              size="tiny"
+              type="primary"
+              :loading="busyKey === `enter:${room.id}:${member.roleId}`"
+              :disabled="scanning || !!busyKey || !canEnterRemote(room, member)"
+              @click="enterRemoteMember(room, member)"
+            >
+              录入
+            </n-button>
           </div>
         </div>
       </n-card>
@@ -432,7 +448,7 @@ const enteredCount = computed(() =>
   board.value.rooms.reduce(
     (total, room) =>
       total +
-      room.memberTokenIds.filter((tokenId) => room.entries[tokenId]).length,
+      room.memberTokenIds.filter((tokenId) => isEntered(room, tokenId)).length,
     0,
   ),
 );
@@ -549,11 +565,23 @@ function canOperateRoom(room) {
 }
 
 function canEnter(room, tokenId) {
-  return Boolean(
-    canOperateRoom(room) &&
-    tokenById(tokenId) &&
-    toRoleIdNumber(tokenById(tokenId).roleId),
+  const roleId = toRoleIdNumber(tokenById(tokenId)?.roleId);
+  return Boolean(roleId && canEnterRole(room, roleId));
+}
+
+function canEnterRole(room, roleId) {
+  if (!canOperateRoom(room) || !room?.remote) return false;
+  const normalizedRoleId = String(roleId ?? "");
+  if (!normalizedRoleId || normalizedRoleId === "0") return false;
+  if (normalizedRoleId === String(room.remote.leaderId || "")) return false;
+  const member = room.remote.members.find(
+    (item) => item.roleId === normalizedRoleId,
   );
+  return Boolean(member?.prepared && !member.locked);
+}
+
+function canEnterRemote(room, member) {
+  return canEnterRole(room, member?.roleId);
 }
 
 function canPrepare(room, tokenId) {
@@ -579,6 +607,14 @@ function isPrepared(room, tokenId) {
   const localPreparedAt = Number(room.prepared[tokenId]) || 0;
   if (!localPreparedAt) return false;
   return !room.remote || localPreparedAt > Number(room.remote.fetchedAt || 0);
+}
+
+function isEntered(room, tokenId) {
+  const remote = remoteMemberFor(room, tokenId);
+  if (remote?.locked) return true;
+  const localEnteredAt = Number(room.entries[tokenId]) || 0;
+  if (!localEnteredAt) return false;
+  return !room.remote || localEnteredAt > Number(room.remote.fetchedAt || 0);
 }
 
 function addLog(text, type = "info") {
@@ -913,9 +949,40 @@ async function enterMember(room, tokenId) {
     message.warning("游戏队长不在当前 Token 列表里，不能执行录入");
     return;
   }
-  await runAction(
+  await lockRoomMember(
+    room,
+    leader,
+    roleId,
+    member.name,
     `enter:${room.id}:${tokenId}`,
-    `录入 ${member.name}（队长 ${leader.name} / 房间 ${room.teamId}）`,
+  );
+}
+
+async function enterRemoteMember(room, member) {
+  if (busyKey.value || scanning.value) return;
+  const roleId = toRoleIdNumber(member?.roleId);
+  if (!roleId) {
+    message.warning("该成员缺少 roleId，不能执行录入");
+    return;
+  }
+  const leader = tokenById(room.leaderTokenId);
+  if (!leader) {
+    message.warning("游戏队长不在当前 Token 列表里，不能执行录入");
+    return;
+  }
+  await lockRoomMember(
+    room,
+    leader,
+    roleId,
+    member.name || String(roleId),
+    `enter:${room.id}:${member.roleId}`,
+  );
+}
+
+async function lockRoomMember(room, leader, roleId, targetName, actionKey) {
+  await runAction(
+    actionKey,
+    `录入 ${targetName}（队长 ${leader.name} / 房间 ${room.teamId}）`,
     async () => {
       const response = await sendMeritCommand(
         tokenStore,
@@ -923,7 +990,15 @@ async function enterMember(room, tokenId) {
         "matchteam_lock",
         { teamId: room.teamId, lockIds: [roleId] },
       );
-      room.entries[tokenId] = Date.now();
+      const now = Date.now();
+      const localToken = tokens.value.find(
+        (token) => String(toRoleIdNumber(token.roleId)) === String(roleId),
+      );
+      if (localToken) room.entries[localToken.id] = now;
+      const remoteMember = room.remote?.members?.find(
+        (item) => item.roleId === String(roleId),
+      );
+      if (remoteMember) remoteMember.locked = true;
       return response;
     },
   );
@@ -947,6 +1022,8 @@ async function prepareMember(room, tokenId) {
         { teamId: room.teamId },
       );
       room.prepared[tokenId] = Date.now();
+      const remoteMember = remoteMemberFor(room, tokenId);
+      if (remoteMember) remoteMember.prepared = true;
       return response;
     },
   );

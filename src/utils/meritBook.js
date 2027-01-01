@@ -62,7 +62,28 @@ function sanitizeTimestampMap(raw) {
   );
 }
 
-function normalizeRemoteMembers(list) {
+function isActiveWeekTimestamp(value, nowMs = Date.now()) {
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds <= 0) return false;
+  const date = new Date(nowMs);
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const weekday = start.getDay();
+  start.setDate(start.getDate() - (weekday === 0 ? 6 : weekday - 1));
+  const startSeconds = Math.floor(start.getTime() / 1000);
+  return seconds > startSeconds && seconds < startSeconds + 7 * 24 * 60 * 60;
+}
+
+function isRemotePrepared(value, nowMs = Date.now()) {
+  if (value === true || value === 1 || value === "1") return true;
+  return isActiveWeekTimestamp(value, nowMs);
+}
+
+function isRemoteLocked(member, nowMs = Date.now()) {
+  if (member?.locked === true) return true;
+  return isActiveWeekTimestamp(member?.lockedTime, nowMs);
+}
+
+function normalizeRemoteMembers(list, nowMs = Date.now()) {
   if (!Array.isArray(list)) return [];
   return list
     .filter((member) => member && typeof member === "object")
@@ -74,7 +95,8 @@ function normalizeRemoteMembers(list) {
       name: String(member.name ?? ""),
       headImg: String(member.headImg ?? ""),
       power: Number.isFinite(Number(member.power)) ? Number(member.power) : 0,
-      prepared: member.prepared === true || Number(member.prepared) === 1,
+      prepared: isRemotePrepared(member.prepared, nowMs),
+      locked: isRemoteLocked(member, nowMs),
       serverId:
         member.serverId === undefined || member.serverId === null
           ? ""
@@ -88,7 +110,7 @@ function normalizeRemoteMembers(list) {
  * @param {unknown} response sendWithPromise 的返回值。
  * @returns {object|null} 归一化后的队伍信息，找不到时返回 null。
  */
-export function normalizeTeamInfoResponse(response) {
+export function normalizeTeamInfoResponse(response, nowMs = Date.now()) {
   if (!response || typeof response !== "object") return null;
   const candidates = [
     response.teamInfo,
@@ -110,6 +132,15 @@ export function normalizeTeamInfoResponse(response) {
   if (!source) return null;
 
   const state = Number(source.state);
+  const leaderId =
+    source.leaderId === undefined || source.leaderId === null
+      ? ""
+      : String(source.leaderId);
+  const members = normalizeRemoteMembers(source.fightRoleBase, nowMs);
+  if (leaderId) {
+    const leader = members.find((member) => member.roleId === leaderId);
+    if (leader) leader.prepared = true;
+  }
   return {
     teamId:
       source.teamId === undefined || source.teamId === null
@@ -119,12 +150,9 @@ export function normalizeTeamInfoResponse(response) {
       ? Number(source.teamCfgId)
       : null,
     name: typeof source.setting?.name === "string" ? source.setting.name : "",
-    leaderId:
-      source.leaderId === undefined || source.leaderId === null
-        ? ""
-        : String(source.leaderId),
+    leaderId,
     state: Number.isFinite(state) ? state : null,
-    members: normalizeRemoteMembers(source.fightRoleBase),
+    members,
   };
 }
 
@@ -356,7 +384,13 @@ export function normalizeRoleTeamsResponse(response) {
     response.data?.gDMTData,
     response.body?.gDMTData,
   ];
-  const list = candidates.find((value) => Array.isArray(value));
+  const toEntries = (value) => {
+    if (Array.isArray(value)) return value;
+    if (value instanceof Map) return Array.from(value.values());
+    if (value && typeof value === "object") return Object.values(value);
+    return null;
+  };
+  const list = candidates.map(toEntries).find((value) => value !== null);
   if (!list) return [];
   const seen = new Set();
   const teams = [];

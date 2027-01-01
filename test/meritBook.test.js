@@ -131,6 +131,7 @@ test("team info response normalization accepts wrapped and direct payloads", () 
         headImg: "",
         power: 8937000000,
         prepared: true,
+        locked: false,
         serverId: "",
       },
       {
@@ -139,6 +140,7 @@ test("team info response normalization accepts wrapped and direct payloads", () 
         headImg: "",
         power: 120000,
         prepared: false,
+        locked: false,
         serverId: "",
       },
     ],
@@ -150,6 +152,56 @@ test("team info response normalization accepts wrapped and direct payloads", () 
     "N2",
   );
   assert.equal(normalizeTeamInfoResponse({ code: 0 }), null);
+});
+
+test("nightmare star team timestamps drive prepared and locked states", () => {
+  const now = new Date(2027, 0, 1, 12, 0, 0);
+  const preparedAt = Math.floor(
+    new Date(2027, 0, 1, 10, 0, 0).getTime() / 1000,
+  );
+  const currentLockedAt = Math.floor(
+    new Date(2026, 11, 30, 9, 0, 0).getTime() / 1000,
+  );
+  const oldPreparedAt = Math.floor(
+    new Date(2026, 11, 20, 10, 0, 0).getTime() / 1000,
+  );
+  const remote = normalizeTeamInfoResponse(
+    {
+      teamInfo: {
+        teamId: "N6",
+        leaderId: 2,
+        fightRoleBase: [
+          {
+            roleId: 1,
+            name: "已准备已录入",
+            power: 100,
+            prepared: preparedAt,
+            lockedTime: currentLockedAt,
+          },
+          {
+            roleId: 2,
+            name: "队长",
+            power: 200,
+            prepared: 0,
+            lockedTime: 0,
+          },
+          {
+            roleId: 3,
+            name: "上周的准备已过期",
+            power: 300,
+            prepared: oldPreparedAt,
+          },
+        ],
+      },
+    },
+    now.getTime(),
+  );
+  assert.equal(remote.members[0].prepared, true);
+  assert.equal(remote.members[0].locked, true);
+  assert.equal(remote.members[1].prepared, true);
+  assert.equal(remote.members[1].locked, false);
+  assert.equal(remote.members[2].prepared, false);
+  assert.equal(remote.members[2].locked, false);
 });
 
 test("state normalization drops corrupt rooms and preserves valid weekly data", () => {
@@ -201,6 +253,7 @@ test("state normalization drops corrupt rooms and preserves valid weekly data", 
             headImg: "",
             power: 0,
             prepared: true,
+            locked: false,
             serverId: "",
           },
         ],
@@ -260,6 +313,28 @@ test("role team response normalization extracts unique rooms", () => {
     ],
   );
   assert.deepEqual(normalizeRoleTeamsResponse({ gDMTData: [] }), []);
+  assert.deepEqual(
+    normalizeRoleTeamsResponse({
+      roleMTData: {
+        gDMTData: {
+          5: { teamId: "N3", teamCfgId: 5 },
+          6: { teamId: "N4", teamCfgId: 6 },
+        },
+      },
+    }),
+    [
+      { teamId: "N3", teamCfgId: 5 },
+      { teamId: "N4", teamCfgId: 6 },
+    ],
+  );
+  assert.deepEqual(
+    normalizeRoleTeamsResponse({
+      roleMTData: {
+        gDMTData: new Map([["5", { teamId: "N5", teamCfgId: 5 }]]),
+      },
+    }),
+    [{ teamId: "N5", teamCfgId: 5 }],
+  );
 });
 
 test("nightmare star count sums completed stars from roleNMExt", () => {
