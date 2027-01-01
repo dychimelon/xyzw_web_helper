@@ -1,5 +1,9 @@
 import { HERO_DICT } from "@/utils/HeroList";
 import { PEACH_TASKS } from "@/utils/PeachTaskIds";
+import { createCommandPacer } from "./commandPacer.js";
+
+// 招募的高频请求由多个账号共享同一个发送节拍，避免 11 个账号同时发起请求。
+const RECRUIT_ACCOUNT_CONCURRENCY = 2;
 
 /**
  * 开箱、钓鱼、招募类任务
@@ -526,7 +530,7 @@ export function createTasksItem(deps) {
         releaseConnectionSlot();
         addLog({
           time: new Date().toLocaleTimeString(),
-          message: `${token.name} 连接已关闭  (队列: ${connectionQueue.active}/${batchSettings.maxActive})`,
+          message: `${token.name} 连接清理结束  (队列: ${connectionQueue.active}/${batchSettings.maxActive})`,
           type: "info",
         });
       }
@@ -754,7 +758,7 @@ export function createTasksItem(deps) {
   /**
    * 一键灯神扫荡
    */
-    /**
+  /**
    * 一键灯神扫荡（只用每天每国 1 次免费，不消耗扫荡券）
    */
   const batchGenieSweep = async () => {
@@ -767,7 +771,13 @@ export function createTasksItem(deps) {
       tokenStatus.value[id] = "waiting";
     });
 
-    const genieNames = { 1: "魏国", 2: "蜀国", 3: "吴国", 4: "群雄", 5: "深海" };
+    const genieNames = {
+      1: "魏国",
+      2: "蜀国",
+      3: "吴国",
+      4: "群雄",
+      5: "深海",
+    };
 
     const taskPromises = selectedTokens.value.map(async (tokenId) => {
       if (shouldStop.value) return;
@@ -827,7 +837,10 @@ export function createTasksItem(deps) {
               successCount++;
               log(`${genieNames[gid]}灯神 免费扫荡成功`, "success");
             } else {
-              log(`${genieNames[gid]}灯神 扫荡失败: ${res?.hint || "未知错误"}`, "error");
+              log(
+                `${genieNames[gid]}灯神 扫荡失败: ${res?.hint || "未知错误"}`,
+                "error",
+              );
             }
           } catch (err) {
             log(`${genieNames[gid]}灯神 扫荡异常: ${err.message}`, "error");
@@ -890,7 +903,7 @@ export function createTasksItem(deps) {
     message.success("一键灯神扫荡（免费）结束");
   };
 
-    /**
+  /**
    * 付费灯神扫荡：消耗扫荡券，扫「魏蜀吴群」中已通关层数最高的那个灯神
    */
   const batchGenieSweepPaid = async () => {
@@ -1015,7 +1028,7 @@ export function createTasksItem(deps) {
     currentRunningTokenId.value = null;
     message.success("付费灯神扫荡结束");
   };
-  
+
   const batchOpenBox = async (isScheduledTask = false) => {
     if (selectedTokens.value.length === 0) return;
 
@@ -1363,17 +1376,40 @@ export function createTasksItem(deps) {
       : helperSettings.count;
     const batches = Math.floor(totalCount / 10);
     const remainder = totalCount % 10;
+    const tokenIds = [...selectedTokens.value];
+    const configuredConcurrency = Math.max(
+      1,
+      Math.floor(Number(batchSettings.maxActive) || 1),
+    );
+    const accountConcurrency = Math.max(
+      1,
+      Math.min(
+        RECRUIT_ACCOUNT_CONCURRENCY,
+        configuredConcurrency,
+        tokenIds.length,
+      ),
+    );
+    const commandGap = Math.max(0, Number(delayConfig.command) || 0);
+    const waitForCommandTurn = createCommandPacer(commandGap);
 
-    selectedTokens.value.forEach((id) => {
+    tokenIds.forEach((id) => {
       tokenStatus.value[id] = "waiting";
     });
+    if (tokenIds.length > 1) {
+      addLog({
+        time: new Date().toLocaleTimeString(),
+        message: `批量招募节流：最多 ${accountConcurrency} 个账号并行，跨账号命令间隔 ${commandGap}ms`,
+        type: "info",
+      });
+    }
 
-    const taskPromises = selectedTokens.value.map(async (tokenId) => {
+    const runRecruitAccount = async (tokenId) => {
       if (shouldStop.value) return;
 
       tokenStatus.value[tokenId] = "running";
 
       const token = tokens.value.find((t) => t.id === tokenId);
+      let ownsConnectionSlot = false;
 
       try {
         addLog({
@@ -1387,9 +1423,13 @@ export function createTasksItem(deps) {
           type: "info",
         });
 
-        await ensureConnection(tokenId);
+        await ensureConnection(tokenId, 2, (owned) => {
+          ownsConnectionSlot = owned;
+        });
 
         for (let i = 0; i < batches && !shouldStop.value; i++) {
+          await waitForCommandTurn();
+          if (shouldStop.value) break;
           await tokenStore.sendMessageWithPromise(
             tokenId,
             "hero_recruit",
@@ -1405,26 +1445,33 @@ export function createTasksItem(deps) {
         }
 
         if (remainder > 0 && !shouldStop.value) {
-          await tokenStore.sendMessageWithPromise(
-            tokenId,
-            "hero_recruit",
-            { recruitType: 1, recruitNumber: remainder },
-            5000,
-          );
-          addLog({
-            time: new Date().toLocaleTimeString(),
-            message: `招募进度: ${totalCount}/${totalCount}`,
-            type: "info",
-          });
+          await waitForCommandTurn();
+          if (!shouldStop.value) {
+            await tokenStore.sendMessageWithPromise(
+              tokenId,
+              "hero_recruit",
+              { recruitType: 1, recruitNumber: remainder },
+              5000,
+            );
+            addLog({
+              time: new Date().toLocaleTimeString(),
+              message: `招募进度: ${totalCount}/${totalCount}`,
+              type: "info",
+            });
+          }
         }
 
-        await tokenStore.sendMessage(tokenId, "role_getroleinfo");
-        tokenStatus.value[tokenId] = "completed";
-        addLog({
-          time: new Date().toLocaleTimeString(),
-          message: `=== ${token.name} 招募完成 ===`,
-          type: "success",
-        });
+        if (shouldStop.value) {
+          tokenStatus.value[tokenId] = "stopped";
+        } else {
+          await tokenStore.sendMessage(tokenId, "role_getroleinfo");
+          tokenStatus.value[tokenId] = "completed";
+          addLog({
+            time: new Date().toLocaleTimeString(),
+            message: `=== ${token.name} 招募完成 ===`,
+            type: "success",
+          });
+        }
       } catch (error) {
         console.error(error);
         tokenStatus.value[tokenId] = "failed";
@@ -1434,21 +1481,35 @@ export function createTasksItem(deps) {
           type: "error",
         });
       } finally {
-        tokenStore.closeWebSocketConnection(tokenId);
-        releaseConnectionSlot();
+        if (ownsConnectionSlot) {
+          tokenStore.closeWebSocketConnection(tokenId);
+          releaseConnectionSlot();
+        }
         addLog({
           time: new Date().toLocaleTimeString(),
           message: `${token.name} 连接已关闭  (队列: ${connectionQueue.active}/${batchSettings.maxActive})`,
           type: "info",
         });
       }
-    });
+    };
 
-    await Promise.all(taskPromises);
+    let nextIndex = 0;
+    const workers = Array.from({ length: accountConcurrency }, async () => {
+      while (!shouldStop.value) {
+        const index = nextIndex++;
+        if (index >= tokenIds.length) return;
+        await runRecruitAccount(tokenIds[index]);
+      }
+    });
+    await Promise.all(workers);
 
     isRunning.value = false;
     currentRunningTokenId.value = null;
-    message.success("批量招募结束");
+    if (shouldStop.value) {
+      message.info("批量招募已停止");
+    } else {
+      message.success("批量招募结束");
+    }
   };
 
   const batchOpenBoxByPoints = async (isScheduledTask = false) => {
@@ -1531,7 +1592,7 @@ export function createTasksItem(deps) {
           return;
         }
 
-                // ===== 保铂金版：木质(保留200) → 青铜 → 黄金 → 铂金 逐级贪心 =====
+        // ===== 保铂金版：木质(保留200) → 青铜 → 黄金 → 铂金 逐级贪心 =====
         const boxToOpen = {};
 
         // 低阶箱子不足时，是否允许用铂金补一批（默认关闭）
@@ -1572,7 +1633,8 @@ export function createTasksItem(deps) {
           }
         }
 
-        while (needPoints > 0 && ALLOW_PLATINUM_TOPUP) {
+        while (needPoints > 0) {
+          if (!ALLOW_PLATINUM_TOPUP) break;
           const platinum = tiers[tiers.length - 1];
           const platinumAvail = Math.floor(boxInventory[platinum.id] / 10) * 10;
           const platinumUsed = boxToOpen[platinum.id] || 0;
@@ -1593,8 +1655,6 @@ export function createTasksItem(deps) {
             type: "warning",
           });
         }
-
-
 
         for (const box of boxPriority) {
           if (shouldStop.value) break;
@@ -1685,7 +1745,7 @@ export function createTasksItem(deps) {
     batchClaimStarRewards,
     batchClaimPeachTasks,
     batchGenieSweep,
-	batchGenieSweepPaid,
+    batchGenieSweepPaid,
     batchRedeemCodes,
   };
 }
