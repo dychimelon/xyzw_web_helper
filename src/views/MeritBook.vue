@@ -1,15 +1,18 @@
 <template>
   <div class="merit-book-page">
-    <div class="page-header">
-      <div>
-        <h2>功德簿 · 星级挑战</h2>
+    <header class="page-header">
+      <div class="title-block">
+        <div class="title-line">
+          <span class="title-mark">功</span>
+          <h2>功德簿</h2>
+          <span class="title-subtitle">协议直读 · 房间同步 · 本周状态</span>
+        </div>
         <p class="subtitle">
-          房间、成员和星级通过游戏协议自动读取；只有你点击“录入 / 准备 /
-          设为队长 / 踢出 /
-          解散房间”时，才会发送修改游戏状态的指令。不会自动写入。
+          房间、成员和星级自动读取；只有点击“录入 / 准备 / 设为队长 / 踢出 /
+          解散”才会写入游戏，不会自动执行。
         </p>
       </div>
-      <div class="week-nav">
+      <div class="week-nav" aria-label="切换周">
         <n-button
           size="small"
           :disabled="!!busyKey || scanning"
@@ -19,10 +22,11 @@
         </n-button>
         <n-button
           size="small"
+          secondary
           :disabled="!!busyKey || scanning || weekOffset === 0"
           @click="goCurrentWeek"
         >
-          本周
+          回到本周
         </n-button>
         <n-button
           size="small"
@@ -32,42 +36,50 @@
           下一周
         </n-button>
       </div>
-    </div>
+    </header>
 
-    <n-card class="week-card" size="small">
-      <div class="week-summary">
-        <div class="week-title">
-          <span>周期 {{ weekInfo.label }}</span>
-          <n-tag size="small" :bordered="false"
-            >周代号 {{ weekInfo.key }}</n-tag
-          >
-        </div>
-        <div class="summary-stats">
-          <span
-            >房间 <strong>{{ board.rooms.length }}</strong></span
-          >
-          <span>
-            已识别账号 <strong>{{ assignedCount }}</strong> /
-            {{ tokens.length }}
-          </span>
-          <span v-if="enteredCount > 0">
-            本周已录入 <strong>{{ enteredCount }}</strong>
-          </span>
-          <span v-if="lastScanAt">最近读取 {{ formatTime(lastScanAt) }}</span>
-        </div>
+    <section class="summary-card">
+      <div class="summary-period">
+        <span class="summary-label">当前周期</span>
+        <strong>{{ weekInfo.label }}</strong>
+        <span class="week-code">周 {{ weekInfo.key }}</span>
       </div>
-      <div class="scan-row">
+      <div class="summary-stat">
+        <span class="summary-label">房间</span>
+        <strong>{{ board.rooms.length }}</strong>
+        <small>个</small>
+      </div>
+      <div class="summary-stat">
+        <span class="summary-label">成员</span>
+        <strong>{{ totalMemberCount }}</strong>
+        <small>人</small>
+      </div>
+      <div class="summary-stat">
+        <span class="summary-label">总星级</span>
+        <strong class="star-value">★ {{ totalStarCount }}</strong>
+      </div>
+      <div class="summary-stat">
+        <span class="summary-label">星级已读</span>
+        <strong>{{ readStarCount }}</strong>
+        <small>/ {{ tokens.length }} 个账号</small>
+      </div>
+      <div class="summary-stat">
+        <span class="summary-label">已录入</span>
+        <strong>{{ enteredCount }}</strong>
+        <small>/ {{ totalMemberCount }} 人</small>
+      </div>
+      <div class="summary-actions">
         <n-button
           size="small"
-          type="primary"
           :loading="scanning && scanScope === 'current'"
           :disabled="scanning || !!busyKey || !currentToken"
           @click="scanSelectedAccount"
         >
-          读取当前账号
+          读取当前
         </n-button>
         <n-button
           size="small"
+          type="primary"
           :loading="scanning && scanScope === 'all'"
           :disabled="scanning || !!busyKey || tokens.length === 0"
           @click="scanAllAccounts"
@@ -81,94 +93,154 @@
           secondary
           @click="stopScan"
         >
-          停止读取
+          停止
         </n-button>
-        <span class="scan-status" v-if="scanning">
-          正在读取 {{ scanProgress.done }}/{{ scanProgress.total }}
-          <template v-if="scanProgress.current">
-            · {{ scanProgress.current }}
-          </template>
-        </span>
-        <span class="hint" v-else>
-          当前顶部账号：{{
-            currentToken?.name || "未选择"
-          }}。进页面会自动读取该账号；全部账号需要点“读取全部账号”。
-        </span>
       </div>
-    </n-card>
+    </section>
 
-    <div class="section-heading">
-      <div>
-        <h3>未加入已读取房间的账号</h3>
-        <span class="hint">
-          这里是当前 Token
-          列表里、未被本周已读取房间包含的账号，只做展示，不会改动游戏房间。
+    <div class="scan-context" :class="{ active: scanning }">
+      <template v-if="scanning">
+        <span class="scan-pulse"></span>
+        <span class="scan-status">
+          正在读取 {{ scanProgress.done }}/{{ scanProgress.total }}
         </span>
-      </div>
+        <span v-if="scanProgress.current" class="scan-current">
+          {{ scanProgress.current }}
+        </span>
+      </template>
+      <template v-else>
+        <span>
+          当前账号：<strong>{{ currentToken?.name || "未选择" }}</strong>
+        </span>
+        <span class="context-divider">·</span>
+        <span>{{
+          lastScanAt
+            ? `最近读取 ${formatTime(lastScanAt)}`
+            : "进入页面会自动读取当前账号"
+        }}</span>
+        <span class="context-divider">·</span>
+        <span>全部读取会清理本周已不存在的旧房间</span>
+      </template>
     </div>
-    <n-card class="panel-card" size="small">
-      <div v-if="tokens.length === 0" class="empty-text">
-        还没有账号，请先到 Token 管理导入。
-      </div>
-      <div v-else-if="unassignedTokens.length === 0" class="empty-text">
-        当前 Token 列表中的账号都已出现在已读取房间中。
-      </div>
-      <div v-else class="unassigned-grid">
-        <div
-          v-for="token in unassignedTokens"
-          :key="token.id"
-          class="unassigned-item"
-        >
-          <strong :title="token.name">{{ token.name }}</strong>
-          <span class="star-readonly">★ {{ starText(token.id) }}</span>
+
+    <section class="pending-card">
+      <button
+        type="button"
+        class="pending-header"
+        :aria-expanded="showUnassigned"
+        @click="showUnassigned = !showUnassigned"
+      >
+        <span class="pending-title">
+          <span class="section-dot"></span>
+          未加入已读取房间
+          <span class="count-badge">{{ unassignedTokens.length }}</span>
+          <small>仅展示，不会自动分配或修改房间</small>
+        </span>
+        <span class="collapse-text">{{
+          showUnassigned ? "收起" : "展开"
+        }}</span>
+      </button>
+      <div v-show="showUnassigned" class="pending-body">
+        <div v-if="tokens.length === 0" class="empty-text">
+          还没有账号，请先到 Token 管理导入。
+        </div>
+        <div v-else-if="unassignedTokens.length === 0" class="empty-text">
+          当前 Token 列表中的账号都已出现在已读取房间中。
+        </div>
+        <div v-else class="unassigned-grid">
+          <div
+            v-for="token in unassignedTokens"
+            :key="token.id"
+            class="unassigned-item"
+            :title="token.name"
+          >
+            <span class="account-avatar">{{ memberInitial(token.name) }}</span>
+            <strong>{{ token.name }}</strong>
+            <span
+              class="account-star"
+              :class="{ unknown: typeof board.stars[token.id] !== 'number' }"
+            >
+              ★ {{ starText(token.id) }}
+            </span>
+          </div>
         </div>
       </div>
-    </n-card>
+    </section>
 
     <div class="section-heading room-section-heading">
       <div>
-        <h3>房间与成员</h3>
-        <span class="hint">
-          房间号、成员、队长、准备和录入状态都来自协议读取；“刷新”只会重新读取当前房间。
-        </span>
+        <h3>
+          房间与成员
+          <span class="count-badge">{{ board.rooms.length }}</span>
+        </h3>
+        <p>
+          房间号、成员、队长、准备和录入状态均来自游戏回执；刷新只重新读取当前房间。
+        </p>
       </div>
     </div>
 
     <div v-if="board.rooms.length === 0" class="empty-board">
+      <div class="empty-icon">◎</div>
       <div class="empty-title">尚未读取到房间</div>
       <div class="empty-subtitle">
-        顶部选了账号后会自动读取该账号所在房间；要一次读取所有账号所在房间，请点“读取全部账号”。
+        顶部选好账号后会自动读取所在房间；也可以点“读取全部账号”一次扫描所有账号。
       </div>
     </div>
 
     <div v-else class="rooms-grid">
-      <n-card
-        v-for="room in board.rooms"
+      <article
+        v-for="(room, roomIndex) in board.rooms"
         :key="room.id"
         class="room-card"
-        size="small"
       >
-        <template #header>
-          <div class="room-header">
-            <div class="room-heading-main">
-              <strong class="room-name">{{ roomTitle(room) }}</strong>
-              <n-tag v-if="room.teamId" size="small" :bordered="false">
-                {{ room.teamId }}
-              </n-tag>
-              <n-tag
-                v-if="room.teamCfgId != null"
-                size="small"
-                :bordered="false"
-              >
-                类型 {{ room.teamCfgId }}
-              </n-tag>
-              <span class="room-stars">★ {{ roomStarText(room) }}</span>
+        <header class="room-header">
+          <div class="room-identity">
+            <span class="room-index">{{
+              String(roomIndex + 1).padStart(2, "0")
+            }}</span>
+            <div class="room-heading-copy">
+              <div class="room-title-line">
+                <h3 class="room-name" :title="roomTitle(room)">
+                  {{ roomTitle(room) }}
+                </h3>
+                <span v-if="room.teamId" class="room-id"
+                  >N{{ room.teamId }}</span
+                >
+                <span v-if="room.teamCfgId != null" class="room-type">
+                  类型 {{ room.teamCfgId }}
+                </span>
+              </div>
+              <div class="room-meta">
+                <span
+                  class="leader-meta"
+                  :class="{ 'missing-text': !room.leaderTokenId }"
+                >
+                  队长 <strong>{{ roomLeaderLabel(room) }}</strong>
+                </span>
+                <span v-if="!room.leaderTokenId" class="external-tag"
+                  >不在 Token 列表</span
+                >
+                <span class="meta-divider"></span>
+                <span>{{ roomMemberCount(room) }} 人</span>
+                <span>已准备 {{ roomReadyCount(room) }}</span>
+                <span v-if="room.remote?.fetchedAt" class="room-fetched">
+                  读取于 {{ formatTime(room.remote.fetchedAt) }}
+                </span>
+              </div>
+            </div>
+          </div>
+          <div class="room-header-right">
+            <div class="room-star-pill" title="已读取账号的星级合计">
+              <span>★</span>
+              <strong>{{ roomBaseStars(room) }}</strong>
+              <small v-if="roomMissingStarCount(room) > 0">
+                {{ roomMissingStarCount(room) }} 人未读
+              </small>
             </div>
             <div class="room-actions">
               <n-button
-                size="tiny"
-                type="info"
-                secondary
+                size="small"
+                quaternary
                 :loading="busyKey === `refresh:${room.id}`"
                 :disabled="scanning || !!busyKey || !canReadRoom(room)"
                 @click="refreshRoom(room)"
@@ -176,168 +248,142 @@
                 刷新
               </n-button>
               <n-button
-                size="tiny"
+                size="small"
+                quaternary
                 type="error"
-                secondary
+                title="解散游戏房间"
                 :loading="busyKey === `dismiss:${room.id}`"
                 :disabled="scanning || !!busyKey || !canOperateRoom(room)"
                 @click="dismissRoom(room)"
               >
-                解散游戏房间
+                解散
               </n-button>
             </div>
           </div>
-        </template>
+        </header>
 
-        <div class="room-meta">
-          <span>
-            队长：
-            <strong :class="{ 'missing-text': !room.leaderTokenId }">
-              {{ roomLeaderLabel(room) }}
-            </strong>
-          </span>
-          <template v-if="room.remote">
-            <span>游戏内 {{ room.remote.members.length }} 人</span>
-            <span>已准备 {{ remotePreparedCount(room) }} 人</span>
-            <span>读取于 {{ formatTime(room.remote.fetchedAt) }}</span>
-          </template>
-          <span v-if="!room.leaderTokenId" class="warning-inline">
-            游戏队长不在当前 Token 列表里，不能从这个页面录入、踢人或移交队长。
-          </span>
+        <div v-if="!room.leaderTokenId" class="room-warning">
+          <span class="warning-icon">!</span>
+          游戏队长不在当前 Token 列表里，不能从这个页面录入、踢人或移交队长。
         </div>
 
-        <div v-if="room.memberTokenIds.length === 0" class="empty-text small">
-          本工具没有这个房间成员的可用 Token。可先点“读取全部账号”，或在 Token
-          管理补充对应账号。
-        </div>
-        <div v-else class="member-list">
+        <div class="member-table">
+          <div class="member-table-head">
+            <span>玩家</span>
+            <span>战力</span>
+            <span>星级</span>
+            <span>状态</span>
+            <span>操作</span>
+          </div>
+
           <div
-            v-for="tokenId in room.memberTokenIds"
-            :key="tokenId"
-            class="member-row"
+            v-if="roomRows(room).length === 0"
+            class="empty-text small room-empty"
           >
-            <div class="member-main">
-              <div class="member-title">
-                <strong :title="tokenName(tokenId)">{{
-                  tokenName(tokenId)
-                }}</strong>
-                <n-tag
-                  v-if="isGameLeader(room, tokenId)"
-                  size="tiny"
-                  type="warning"
+            暂未读取到成员，可点“刷新”重新读取房间。
+          </div>
+
+          <div
+            v-for="row in roomRows(room)"
+            :key="row.key"
+            class="member-row"
+            :class="{ 'is-leader': row.isLeader, 'is-external': !row.matched }"
+          >
+            <div class="player-cell">
+              <span class="member-avatar" :class="{ leader: row.isLeader }">
+                {{ memberInitial(row.name) }}
+              </span>
+              <div class="player-copy">
+                <div class="player-name-line">
+                  <strong :title="row.name">{{ row.name }}</strong>
+                  <span v-if="row.isLeader" class="leader-badge">队长</span>
+                </div>
+                <span v-if="!row.matched" class="role-id"
+                  >roleId {{ row.roleId }}</span
                 >
-                  队长
-                </n-tag>
-                <n-tag
-                  v-if="isEntered(room, tokenId)"
-                  size="tiny"
-                  type="success"
-                >
-                  已录入
-                </n-tag>
-                <n-tag v-else size="tiny" :bordered="false">未录入</n-tag>
-                <n-tag v-if="isPrepared(room, tokenId)" size="tiny" type="info">
-                  已准备
-                </n-tag>
-                <n-tag v-else size="tiny" :bordered="false">未准备</n-tag>
-              </div>
-              <div class="member-meta">
-                <span>★ {{ starText(tokenId) }}</span>
-                <span v-if="remoteMemberFor(room, tokenId)">
-                  战力 {{ formatPower(remoteMemberFor(room, tokenId).power) }}
-                </span>
-                <span v-if="remoteMemberFor(room, tokenId)">
-                  游戏内{{
-                    remoteMemberFor(room, tokenId).prepared
-                      ? "已准备"
-                      : "未准备"
-                  }}
-                </span>
               </div>
             </div>
-            <div class="member-actions">
+
+            <div class="power-cell">{{ formatPower(row.power) }}</div>
+
+            <div class="star-cell" :class="{ unknown: row.star === null }">
+              <template v-if="row.star !== null">★ {{ row.star }}</template>
+              <template v-else>未读取</template>
+            </div>
+
+            <div class="status-cell">
+              <span
+                class="status-pill"
+                :class="row.prepared ? 'is-ready' : 'is-neutral'"
+              >
+                {{ row.prepared ? "已准备" : "未准备" }}
+              </span>
+              <span
+                class="status-pill"
+                :class="row.entered ? 'is-entered' : 'is-neutral'"
+              >
+                {{ row.entered ? "已录入" : "未录入" }}
+              </span>
+            </div>
+
+            <div class="action-cell">
               <n-button
+                v-if="!row.isLeader && !row.entered"
                 size="tiny"
                 type="primary"
-                :loading="busyKey === `enter:${room.id}:${tokenId}`"
-                :disabled="scanning || !!busyKey || !canEnter(room, tokenId)"
-                @click="enterMember(room, tokenId)"
+                secondary
+                :loading="busyKey === row.enterKey"
+                :disabled="scanning || !!busyKey || !row.canEnter"
+                @click="enterRow(room, row)"
               >
                 录入
               </n-button>
               <n-button
+                v-if="row.matched && !row.isLeader"
                 size="tiny"
                 type="info"
                 secondary
-                :loading="busyKey === `prepare:${room.id}:${tokenId}`"
-                :disabled="scanning || !!busyKey || !canPrepare(room, tokenId)"
-                @click="prepareMember(room, tokenId)"
+                :loading="busyKey === row.prepareKey"
+                :disabled="scanning || !!busyKey || !row.canPrepare"
+                @click="prepareMember(room, row.tokenId)"
               >
                 准备
               </n-button>
               <n-button
-                v-if="!isGameLeader(room, tokenId)"
+                v-if="row.matched && !row.isLeader"
                 size="tiny"
-                secondary
-                :loading="busyKey === `leader:${room.id}:${tokenId}`"
-                :disabled="
-                  scanning || !!busyKey || !canSetLeader(room, tokenId)
-                "
-                @click="setGameLeader(room, tokenId)"
+                quaternary
+                :loading="busyKey === row.leaderKey"
+                :disabled="scanning || !!busyKey || !row.canSetLeader"
+                @click="setGameLeader(room, row.tokenId)"
               >
                 设为队长
               </n-button>
               <n-button
+                v-if="row.matched && !row.isLeader"
                 size="tiny"
+                quaternary
                 type="error"
-                secondary
-                :loading="busyKey === `kick:${room.id}:${tokenId}`"
-                :disabled="scanning || !!busyKey || !canKick(room, tokenId)"
-                @click="kickMember(room, tokenId)"
+                :loading="busyKey === row.kickKey"
+                :disabled="scanning || !!busyKey || !row.canKick"
+                @click="kickMember(room, row.tokenId)"
               >
                 踢出
               </n-button>
             </div>
           </div>
         </div>
-
-        <div v-if="remoteOnlyMembers(room).length > 0" class="remote-extra">
-          <div class="remote-extra-title">
-            游戏房间内其他成员（未匹配到本工具 Token）
-          </div>
-          <div
-            v-for="member in remoteOnlyMembers(room)"
-            :key="member.roleId"
-            class="remote-only-row"
-          >
-            <span class="remote-name">{{ member.name || member.roleId }}</span>
-            <span class="remote-id">roleId {{ member.roleId }}</span>
-            <span>战力 {{ formatPower(member.power) }}</span>
-            <span>★ 未读取</span>
-            <n-tag size="tiny" :type="member.prepared ? 'success' : 'default'">
-              {{ member.prepared ? "已准备" : "未准备" }}
-            </n-tag>
-            <n-tag size="tiny" :type="member.locked ? 'success' : 'default'">
-              {{ member.locked ? "已录入" : "未录入" }}
-            </n-tag>
-            <n-button
-              size="tiny"
-              type="primary"
-              :loading="busyKey === `enter:${room.id}:${member.roleId}`"
-              :disabled="scanning || !!busyKey || !canEnterRemote(room, member)"
-              @click="enterRemoteMember(room, member)"
-            >
-              录入
-            </n-button>
-          </div>
-        </div>
-      </n-card>
+      </article>
     </div>
 
     <n-card class="panel-card log-card" size="small">
       <template #header>
         <div class="log-header">
-          <span>操作日志</span>
+          <div class="log-title">
+            <span class="section-dot"></span>
+            <span>操作日志</span>
+            <span class="count-badge">{{ logs.length }}</span>
+          </div>
           <n-button
             size="tiny"
             quaternary
@@ -349,7 +395,7 @@
         </div>
       </template>
       <div v-if="logs.length === 0" class="empty-text small">
-        还没有操作。自动读取、手动刷新和点击游戏操作都会记录在这里。
+        还没有操作。自动读取、手动刷新和游戏操作都会记录在这里。
       </div>
       <div v-else class="log-list">
         <div
@@ -359,7 +405,8 @@
           :class="`log-${entry.type}`"
         >
           <span class="log-time">{{ entry.time }}</span>
-          <span>{{ entry.message }}</span>
+          <span class="log-dot"></span>
+          <span class="log-message">{{ entry.message }}</span>
         </div>
       </div>
     </n-card>
@@ -417,6 +464,7 @@ const scanCancelled = ref(false);
 const scanProgress = reactive({ done: 0, total: 0, current: "" });
 const lastScanAt = ref(0);
 const logs = ref([]);
+const showUnassigned = ref(true);
 
 let storageWarningShown = false;
 watch(
@@ -440,15 +488,24 @@ watch(
 const assignedTokenIds = computed(
   () => new Set(board.value.rooms.flatMap((room) => room.memberTokenIds)),
 );
-const assignedCount = computed(
+const totalMemberCount = computed(() =>
+  board.value.rooms.reduce((total, room) => total + roomMemberCount(room), 0),
+);
+const totalStarCount = computed(() =>
+  tokens.value.reduce((total, token) => {
+    const star = board.value.stars[token.id];
+    return total + (typeof star === "number" ? star : 0);
+  }, 0),
+);
+const readStarCount = computed(
   () =>
-    tokens.value.filter((token) => assignedTokenIds.value.has(token.id)).length,
+    tokens.value.filter(
+      (token) => typeof board.value.stars[token.id] === "number",
+    ).length,
 );
 const enteredCount = computed(() =>
   board.value.rooms.reduce(
-    (total, room) =>
-      total +
-      room.memberTokenIds.filter((tokenId) => isEntered(room, tokenId)).length,
+    (total, room) => total + roomRows(room).filter((row) => row.entered).length,
     0,
   ),
 );
@@ -467,7 +524,11 @@ function tokenName(tokenId) {
 }
 
 function roomTitle(room) {
-  return room?.name || room?.teamId || "未命名房间";
+  return room?.name || "未命名队伍";
+}
+
+function memberInitial(name) {
+  return Array.from(String(name || "?"))[0] || "?";
 }
 
 function roleIdOfToken(tokenId) {
@@ -491,8 +552,11 @@ function remoteOnlyMembers(room) {
   return room.remote.members.filter((member) => !localRoles.has(member.roleId));
 }
 
-function remotePreparedCount(room) {
-  return room.remote?.members.filter((member) => member.prepared).length || 0;
+function roomMemberCount(room) {
+  return Math.max(
+    room.remote?.members?.length || 0,
+    room.memberTokenIds?.length || 0,
+  );
 }
 
 function isGameLeader(room, tokenId) {
@@ -510,9 +574,9 @@ function roomLeaderLabel(room) {
       (member) => member.roleId === String(room.remote.leaderId),
     );
     if (gameLeader) {
-      return `${gameLeader.name || gameLeader.roleId}（不在 Token 列表）`;
+      return gameLeader.name || `roleId ${gameLeader.roleId}`;
     }
-    return `roleId ${room.remote.leaderId}（不在 Token 列表）`;
+    return `roleId ${room.remote.leaderId}`;
   }
   return "未读取到";
 }
@@ -533,13 +597,6 @@ function roomMissingStarCount(room) {
   return room.memberTokenIds.filter(
     (tokenId) => typeof board.value.stars[tokenId] !== "number",
   ).length;
-}
-
-function roomStarText(room) {
-  const missing = roomMissingStarCount(room);
-  return missing
-    ? `${roomBaseStars(room)}（${missing} 人未读取）`
-    : String(roomBaseStars(room));
 }
 
 function starText(tokenId) {
@@ -615,6 +672,75 @@ function isEntered(room, tokenId) {
   const localEnteredAt = Number(room.entries[tokenId]) || 0;
   if (!localEnteredAt) return false;
   return !room.remote || localEnteredAt > Number(room.remote.fetchedAt || 0);
+}
+
+/** 将已匹配 Token 和未匹配的游戏成员整理成同一张表的行数据。 */
+function roomRows(room) {
+  const matchedRows = room.memberTokenIds.map((tokenId) => {
+    const remote = remoteMemberFor(room, tokenId);
+    const isLeader = isGameLeader(room, tokenId);
+    return {
+      key: `token:${tokenId}`,
+      matched: true,
+      tokenId,
+      remote,
+      roleId: roleIdOfToken(tokenId),
+      name: tokenName(tokenId),
+      power: remote?.power || 0,
+      star:
+        typeof board.value.stars[tokenId] === "number"
+          ? board.value.stars[tokenId]
+          : null,
+      prepared: isLeader || isPrepared(room, tokenId),
+      entered: isEntered(room, tokenId),
+      isLeader,
+      canEnter: canEnter(room, tokenId),
+      canPrepare: canPrepare(room, tokenId),
+      canSetLeader: canSetLeader(room, tokenId),
+      canKick: canKick(room, tokenId),
+      enterKey: `enter:${room.id}:${tokenId}`,
+      prepareKey: `prepare:${room.id}:${tokenId}`,
+      leaderKey: `leader:${room.id}:${tokenId}`,
+      kickKey: `kick:${room.id}:${tokenId}`,
+    };
+  });
+
+  const externalRows = remoteOnlyMembers(room).map((member) => {
+    const isLeader =
+      String(member.roleId) === String(room.remote?.leaderId || "");
+    return {
+      key: `role:${member.roleId}`,
+      matched: false,
+      tokenId: "",
+      remote: member,
+      roleId: member.roleId,
+      name: member.name || `玩家 ${member.roleId}`,
+      power: member.power || 0,
+      star: null,
+      prepared: isLeader || Boolean(member.prepared),
+      entered: Boolean(member.locked),
+      isLeader,
+      canEnter: canEnterRemote(room, member),
+      canPrepare: false,
+      canSetLeader: false,
+      canKick: false,
+      enterKey: `enter:${room.id}:${member.roleId}`,
+      prepareKey: "",
+      leaderKey: "",
+      kickKey: "",
+    };
+  });
+
+  return [...matchedRows, ...externalRows];
+}
+
+function roomReadyCount(room) {
+  return roomRows(room).filter((row) => row.prepared).length;
+}
+
+function enterRow(room, row) {
+  if (row.matched) return enterMember(room, row.tokenId);
+  return enterRemoteMember(room, row.remote);
 }
 
 function addLog(text, type = "info") {
@@ -1161,328 +1287,819 @@ onMounted(() => {
 
 <style scoped>
 .merit-book-page {
+  --mb-surface: var(--bg-primary, #ffffff);
+  --mb-subtle: var(--bg-secondary, #f7f8fa);
+  --mb-border: var(--border-light, #eceff3);
+  --mb-border-strong: var(--border-medium, #dfe4ea);
+  --mb-text: var(--text-primary, #1f2937);
+  --mb-muted: var(--text-secondary, #667085);
+  --mb-faint: var(--text-tertiary, #98a2b3);
   height: 100vh;
   box-sizing: border-box;
-  padding: 20px;
+  padding: 22px 24px 34px;
   overflow-y: auto;
-  color: var(--text-primary);
-  background: var(--bg-secondary);
-}
-
-.page-header,
-.week-summary,
-.room-header,
-.room-heading-main,
-.room-actions,
-.room-meta,
-.member-title,
-.member-meta,
-.member-actions,
-.section-heading,
-.log-header,
-.remote-only-row,
-.scan-row,
-.unassigned-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.page-header,
-.week-summary,
-.section-heading,
-.room-header,
-.log-header {
-  justify-content: space-between;
+  color: var(--mb-text);
+  background:
+    radial-gradient(circle at 8% -10%, rgb(64 128 255 / 7%), transparent 30%),
+    var(--mb-subtle);
 }
 
 .page-header {
+  display: flex;
   align-items: flex-start;
-  gap: 16px;
-  margin-bottom: 14px;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 16px;
 }
 
-.page-header h2,
-.section-heading h3 {
-  margin: 0;
+.title-block {
+  min-width: 0;
 }
 
-.page-header h2 {
-  font-size: 22px;
-}
-
-.subtitle {
-  max-width: 960px;
-  margin: 8px 0 0;
-  color: var(--text-secondary);
-  line-height: 1.6;
-}
-
-.week-nav,
-.summary-stats {
+.title-line {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
 
-.week-summary {
-  gap: 16px;
-  flex-wrap: wrap;
+.title-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 700;
+  background: linear-gradient(135deg, #3b82f6, #6366f1);
+  box-shadow: 0 5px 14px rgb(59 130 246 / 24%);
 }
 
-.week-title {
+.page-header h2 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+}
+
+.title-subtitle {
+  padding-left: 10px;
+  border-left: 1px solid var(--mb-border-strong);
+  color: var(--mb-faint);
+  font-size: 12px;
+}
+
+.subtitle {
+  max-width: 900px;
+  margin: 9px 0 0 44px;
+  color: var(--mb-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.week-nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--mb-border);
+  border-radius: 10px;
+  background: var(--mb-surface);
+}
+
+.summary-card {
+  display: grid;
+  grid-template-columns:
+    minmax(170px, 1.35fr) repeat(5, minmax(78px, 0.72fr))
+    auto;
+  align-items: center;
+  gap: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--mb-border);
+  border-radius: 14px;
+  background: var(--mb-surface);
+  box-shadow: 0 4px 18px rgb(15 23 42 / 4%);
+}
+
+.summary-period,
+.summary-stat {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 18px;
+  border-right: 1px solid var(--mb-border);
+}
+
+.summary-period {
+  padding-left: 0;
+}
+
+.summary-period strong {
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.week-code {
+  color: var(--mb-faint);
+  font-size: 11px;
+}
+
+.summary-label {
+  color: var(--mb-faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.summary-stat {
+  min-height: 43px;
+  justify-content: center;
+}
+
+.summary-stat strong {
+  color: var(--mb-text);
+  font-size: 21px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-stat small {
+  color: var(--mb-faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.summary-stat .star-value {
+  color: #d48806;
+  font-size: 19px;
+}
+
+.summary-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding-left: 18px;
+  white-space: nowrap;
+}
+
+.scan-context {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 4px;
+  color: var(--mb-faint);
+  font-size: 11px;
+}
+
+.scan-context strong {
+  color: var(--mb-muted);
   font-weight: 600;
 }
 
-.summary-stats {
-  color: var(--text-secondary);
-  font-size: 13px;
+.scan-context.active {
+  color: var(--primary-color, #2080f0);
 }
 
-.summary-stats strong {
-  color: var(--primary-color);
-}
-
-.scan-row {
-  margin-top: 12px;
-  flex-wrap: wrap;
+.scan-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primary-color, #2080f0);
+  box-shadow: 0 0 0 4px rgb(32 128 240 / 12%);
+  animation: mb-pulse 1.2s ease-in-out infinite;
 }
 
 .scan-status {
-  color: var(--primary-color);
+  font-weight: 600;
+}
+
+.scan-current {
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-divider {
+  color: var(--mb-border-strong);
+}
+
+.pending-card {
+  overflow: hidden;
+  margin-bottom: 18px;
+  border: 1px solid var(--mb-border);
+  border-radius: 13px;
+  background: var(--mb-surface);
+}
+
+.pending-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 13px 16px;
+  border: 0;
+  color: var(--mb-text);
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+}
+
+.pending-header:hover {
+  background: rgb(127 127 127 / 3%);
+}
+
+.pending-title,
+.log-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
 }
 
-.hint,
-.empty-text {
-  color: var(--text-tertiary);
+.pending-title small {
+  margin-left: 4px;
+  color: var(--mb-faint);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.section-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--primary-color, #2080f0);
+}
+
+.count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 21px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  color: var(--mb-muted);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--mb-subtle);
+  border: 1px solid var(--mb-border);
+}
+
+.collapse-text {
+  flex: none;
+  color: var(--primary-color, #2080f0);
   font-size: 12px;
+}
+
+.pending-body {
+  padding: 0 16px 15px;
+}
+
+.unassigned-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: 9px;
+}
+
+.unassigned-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--mb-border);
+  border-radius: 10px;
+  background: var(--mb-subtle);
+}
+
+.unassigned-item strong {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.account-avatar,
+.member-avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--primary-color, #2080f0);
+  background: color-mix(
+    in srgb,
+    var(--primary-color, #2080f0) 12%,
+    transparent
+  );
+  font-weight: 600;
+}
+
+.account-avatar {
+  width: 27px;
+  height: 27px;
+  font-size: 11px;
+}
+
+.account-star {
+  flex: none;
+  color: #d48806;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.account-star.unknown {
+  color: var(--mb-faint);
+  font-weight: 400;
+}
+
+.section-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin: 0 2px 11px;
+}
+
+.section-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+}
+
+.section-heading p {
+  margin: 6px 0 0;
+  color: var(--mb-faint);
+  font-size: 11px;
   line-height: 1.5;
 }
 
 .empty-text {
   padding: 8px 0;
+  color: var(--mb-faint);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .empty-text.small {
-  padding: 4px 0;
-}
-
-.section-heading {
-  align-items: flex-end;
-  margin: 18px 0 8px;
-}
-
-.section-heading h3 {
-  font-size: 16px;
-}
-
-.panel-card,
-.room-card {
-  margin-bottom: 12px;
-}
-
-.unassigned-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 8px;
-}
-
-.unassigned-item {
-  justify-content: space-between;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border-light);
-  border-radius: 8px;
-  background: var(--bg-primary);
-}
-
-.unassigned-item strong,
-.member-title strong,
-.room-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.star-readonly {
-  flex: none;
-  color: #d48806;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
+  padding: 5px 0;
 }
 
 .empty-board {
-  padding: 36px 16px;
+  padding: 48px 20px;
   text-align: center;
-  border: 1px dashed var(--border-medium);
-  border-radius: 10px;
-  background: var(--bg-primary);
+  border: 1px dashed var(--mb-border-strong);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 35%);
+}
+
+.empty-icon {
+  margin-bottom: 8px;
+  color: var(--mb-faint);
+  font-size: 30px;
 }
 
 .empty-title {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
 }
 
 .empty-subtitle {
-  margin-top: 8px;
-  color: var(--text-secondary);
-  font-size: 13px;
+  max-width: 620px;
+  margin: 8px auto 0;
+  color: var(--mb-muted);
+  font-size: 12px;
+  line-height: 1.7;
 }
 
 .rooms-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
   align-items: start;
 }
 
 .room-card {
-  margin-bottom: 0;
+  overflow: hidden;
+  border: 1px solid var(--mb-border);
+  border-radius: 14px;
+  background: var(--mb-surface);
+  box-shadow: 0 4px 16px rgb(15 23 42 / 3.5%);
 }
 
 .room-header {
+  display: flex;
   align-items: flex-start;
-  gap: 10px;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 15px 17px 13px;
+  border-bottom: 1px solid var(--mb-border);
+  background: linear-gradient(180deg, rgb(127 145 170 / 4%), transparent);
 }
 
-.room-heading-main {
+.room-identity {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.room-index {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin-top: 1px;
+  border: 1px solid var(--mb-border);
+  border-radius: 9px;
+  color: var(--mb-faint);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--mb-surface);
+}
+
+.room-heading-copy {
+  min-width: 0;
+}
+
+.room-title-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   min-width: 0;
   flex-wrap: wrap;
 }
 
 .room-name {
-  max-width: 220px;
+  max-width: 280px;
+  overflow: hidden;
+  margin: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 15px;
+  line-height: 1.5;
 }
 
-.room-stars {
-  color: #d48806;
-  font-weight: 700;
+.room-id,
+.room-type {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 500;
   white-space: nowrap;
 }
 
-.room-actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
+.room-id {
+  color: var(--mb-muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  background: var(--mb-subtle);
+  border: 1px solid var(--mb-border);
+}
+
+.room-type {
+  color: var(--mb-faint);
+  background: transparent;
+  border: 1px solid var(--mb-border);
 }
 
 .room-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
   flex-wrap: wrap;
-  color: var(--text-secondary);
-  font-size: 12px;
+  color: var(--mb-faint);
+  font-size: 11px;
 }
 
-.warning-inline {
+.room-meta strong {
+  color: var(--mb-muted);
+  font-weight: 500;
+}
+
+.leader-meta.missing-text strong {
   color: #d48806;
 }
 
-.missing-text {
-  color: #d03050;
+.external-tag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: #b26a00;
+  font-size: 10px;
+  background: rgb(250 173 20 / 11%);
 }
 
-.member-list {
+.meta-divider {
+  width: 1px;
+  height: 10px;
+  background: var(--mb-border-strong);
+}
+
+.room-fetched {
+  font-variant-numeric: tabular-nums;
+}
+
+.room-header-right {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 10px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.room-star-pill {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid rgb(212 136 6 / 16%);
+  border-radius: 999px;
+  color: #d48806;
+  background: rgb(250 173 20 / 9%);
+  white-space: nowrap;
+}
+
+.room-star-pill strong {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.room-star-pill small {
+  margin-left: 2px;
+  color: #b7832f;
+  font-size: 9px;
+}
+
+.room-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.room-warning {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 11px 16px 0;
+  padding: 8px 10px;
+  border: 1px solid rgb(250 173 20 / 18%);
+  border-radius: 8px;
+  color: #a86800;
+  font-size: 11px;
+  line-height: 1.5;
+  background: rgb(250 173 20 / 7%);
+}
+
+.warning-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  background: #e8a317;
+}
+
+.member-table {
+  padding: 4px 12px 12px;
+}
+
+.member-table-head,
+.member-row {
+  display: grid;
+  grid-template-columns: minmax(165px, 1.45fr) 78px 68px 126px minmax(
+      220px,
+      1.25fr
+    );
+  align-items: center;
+  gap: 10px;
+}
+
+.member-table-head {
+  padding: 9px 10px 7px;
+  color: var(--mb-faint);
+  font-size: 10px;
+  font-weight: 600;
 }
 
 .member-row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  border: 1px solid var(--border-light);
+  min-height: 59px;
+  padding: 9px 10px;
+  border-top: 1px solid var(--mb-border);
   border-radius: 8px;
-  background: var(--bg-primary);
+  font-size: 12px;
 }
 
-.member-main {
+.member-row + .member-row {
+  margin-top: 2px;
+}
+
+.member-row:hover {
+  background: var(--mb-subtle);
+}
+
+.member-row.is-leader {
+  background: rgb(250 173 20 / 3.5%);
+}
+
+.player-cell {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+}
+
+.member-avatar {
+  width: 32px;
+  height: 32px;
+  font-size: 12px;
+}
+
+.member-avatar.leader {
+  color: #b26a00;
+  background: rgb(250 173 20 / 15%);
+}
+
+.player-copy {
   min-width: 0;
 }
 
-.member-title {
-  flex-wrap: wrap;
+.player-name-line {
+  display: flex;
   min-width: 0;
+  align-items: center;
+  gap: 6px;
 }
 
-.member-meta {
-  flex-wrap: wrap;
-  color: var(--text-tertiary);
-  font-size: 12px;
-}
-
-.member-actions {
-  flex-wrap: wrap;
-}
-
-.remote-extra {
-  margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px dashed var(--border-light);
-}
-
-.remote-extra-title {
-  margin-bottom: 6px;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.remote-only-row {
-  flex-wrap: wrap;
-  margin-bottom: 5px;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.remote-name {
-  max-width: 180px;
+.player-name-line strong {
+  min-width: 0;
   overflow: hidden;
-  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.leader-badge {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: #b26a00;
+  font-size: 9px;
+  background: rgb(250 173 20 / 13%);
+}
+
+.role-id {
+  display: block;
+  max-width: 210px;
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--mb-faint);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 9px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.remote-id {
-  color: var(--text-tertiary);
-  font-family: monospace;
+.power-cell {
+  color: var(--mb-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.star-cell {
+  color: #d48806;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.star-cell.unknown {
+  color: var(--mb-faint);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.status-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.status-pill.is-ready {
+  color: #16803d;
+  background: rgb(24 160 88 / 10%);
+}
+
+.status-pill.is-entered {
+  color: #2563eb;
+  background: rgb(32 128 240 / 10%);
+}
+
+.status-pill.is-neutral {
+  color: var(--mb-faint);
+  background: var(--mb-subtle);
+  border: 1px solid var(--mb-border);
+}
+
+.action-cell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.room-empty {
+  padding: 18px 10px;
+  border-top: 1px solid var(--mb-border);
+  text-align: center;
 }
 
 .log-card {
-  margin-top: 14px;
+  margin-top: 18px;
+  border-radius: 13px;
+}
+
+.log-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .log-list {
-  max-height: 240px;
+  max-height: 260px;
   overflow-y: auto;
-  font-size: 12px;
+  padding-right: 4px;
+  font-size: 11px;
 }
 
 .log-row {
   display: flex;
+  align-items: flex-start;
   gap: 8px;
-  padding: 4px 0;
-  line-height: 1.5;
-  color: var(--text-secondary);
-  border-bottom: 1px solid var(--border-light);
+  padding: 6px 2px;
+  color: var(--mb-muted);
+  border-bottom: 1px solid var(--mb-border);
+  line-height: 1.55;
+}
+
+.log-row:last-child {
+  border-bottom: 0;
 }
 
 .log-time {
   flex: none;
-  color: var(--text-tertiary);
+  color: var(--mb-faint);
   font-variant-numeric: tabular-nums;
+}
+
+.log-dot {
+  width: 4px;
+  height: 4px;
+  flex: none;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.55;
+}
+
+.log-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .log-success {
@@ -1493,17 +2110,190 @@ onMounted(() => {
   color: #d03050;
 }
 
-@media (max-width: 900px) {
-  .merit-book-page {
-    padding: 12px;
+.log-warning {
+  color: #b26a00;
+}
+
+@keyframes mb-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (min-width: 1500px) {
+  .rooms-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1240px) {
+  .summary-card {
+    grid-template-columns: minmax(160px, 1.3fr) repeat(5, minmax(72px, 0.8fr));
+    row-gap: 14px;
   }
 
-  .rooms-grid {
-    grid-template-columns: 1fr;
+  .summary-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    padding: 12px 0 0;
+    border-top: 1px solid var(--mb-border);
+  }
+}
+
+@media (max-width: 900px) {
+  .merit-book-page {
+    padding: 15px;
   }
 
   .page-header {
     flex-direction: column;
+  }
+
+  .week-nav {
+    align-self: stretch;
+    justify-content: flex-end;
+  }
+
+  .summary-card {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .summary-period {
+    grid-column: span 1;
+  }
+
+  .summary-stat,
+  .summary-period {
+    padding: 0 12px;
+  }
+
+  .summary-stat:nth-child(4) {
+    border-right: 0;
+  }
+
+  .summary-actions {
+    justify-content: flex-start;
+  }
+
+  .room-header {
+    flex-direction: column;
+  }
+
+  .room-header-right {
+    width: 100%;
+    justify-content: space-between;
+    padding-left: 41px;
+  }
+
+  .member-table-head,
+  .member-row {
+    grid-template-columns: minmax(150px, 1.4fr) 70px 62px 116px minmax(
+        200px,
+        1.2fr
+      );
+    gap: 7px;
+  }
+}
+
+@media (max-width: 720px) {
+  .title-subtitle,
+  .subtitle {
+    display: none;
+  }
+
+  .summary-card {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 0;
+  }
+
+  .summary-period,
+  .summary-stat {
+    border-right: 0;
+    padding: 0 12px;
+  }
+
+  .summary-period {
+    grid-column: span 2;
+    padding-left: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--mb-border);
+  }
+
+  .summary-actions {
+    flex-wrap: wrap;
+  }
+
+  .scan-context {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    padding: 8px 3px;
+  }
+
+  .context-divider {
+    display: none;
+  }
+
+  .pending-title small {
+    display: none;
+  }
+
+  .member-table {
+    padding: 4px 9px 10px;
+  }
+
+  .member-table-head {
+    display: none;
+  }
+
+  .member-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "player power"
+      "star status"
+      "actions actions";
+    gap: 8px 10px;
+    padding: 12px 9px;
+  }
+
+  .player-cell {
+    grid-area: player;
+  }
+
+  .power-cell {
+    grid-area: power;
+    text-align: right;
+  }
+
+  .star-cell {
+    grid-area: star;
+  }
+
+  .status-cell {
+    grid-area: status;
+    justify-content: flex-end;
+  }
+
+  .action-cell {
+    grid-area: actions;
+    padding-top: 7px;
+    border-top: 1px dashed var(--mb-border);
+  }
+
+  .room-header-right {
+    padding-left: 0;
+    flex-wrap: wrap;
+  }
+
+  .room-meta .meta-divider {
+    display: none;
+  }
+
+  .room-name {
+    max-width: 210px;
   }
 }
 </style>
