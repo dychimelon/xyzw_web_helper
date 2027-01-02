@@ -798,7 +798,7 @@
                   {{ errorCount }} 个错误
                 </n-tag>
                 <n-button size="small" @click="clearLogs"> 清空日志 </n-button>
-                <n-button size="small" @click="copyLogs"> 复制日志 </n-button>
+                <n-button size="small" @click="exportLogs"> 导出日志 </n-button>
               </div>
             </div>
           </template>
@@ -3149,7 +3149,11 @@ import {
   pickArenaTargetId,
   validateCronExpression,
 } from "@/utils/batch";
-import { batchTaskLogs } from "@/utils/batch/batchTaskLogs";
+import {
+  batchTaskLogs,
+  buildBatchLogFileName,
+  formatBatchLogsAsText,
+} from "@/utils/batch/batchTaskLogs";
 import {
   blackMarketItemCatalog,
   createBlackMarketPurchaseEntry,
@@ -6079,22 +6083,37 @@ watch(autoScrollLog, (newValue) => {
   }
 });
 
-const copyLogs = () => {
+const exportLogs = () => {
   if (logs.value.length === 0) {
-    message.warning("没有可复制的日志");
+    message.warning("没有可导出的日志");
     return;
   }
-  const logText = logs.value
-    .map((log) => `${log.time} ${log.message}`)
-    .join("\n");
-  navigator.clipboard
-    .writeText(logText)
-    .then(() => {
-      message.success("日志已复制到剪贴板");
-    })
-    .catch((err) => {
-      message.error(`复制日志失败: ${err.message}`);
+
+  let url = null;
+  try {
+    const logText = formatBatchLogsAsText(logs.value);
+    // BOM 让 Windows 记事本正确识别 UTF-8，避免中文乱码。
+    const blob = new Blob(["\uFEFF", logText], {
+      type: "text/plain;charset=utf-8",
     });
+    url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = buildBatchLogFileName();
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    message.success(`已导出 ${logs.value.length} 条日志`);
+  } catch (error) {
+    console.error("Export batch logs failed:", error);
+    message.error(`导出日志失败: ${error.message}`);
+  } finally {
+    if (url) {
+      // 延迟释放，给浏览器留出开始读取 Blob 的时间。
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  }
 };
 
 const clearLogs = () => {
